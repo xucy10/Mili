@@ -133,12 +133,13 @@ afterEvaluate {
     ) {
         dependsOn("applyLmiliFoliaServerPatches")
         // Mili start - the LMili fork has no upstream checkout of its own: `upstreams/lmili`
-        // only receives the output of `filterFoliaServerFromFolia`, so `upstreams/lmili/.git`
-        // is never produced and Gradle fails input validation before the task can run.
-        // FilterRepo only uses `gitDir`'s `.git` as a template to initialise the base repo in
-        // its output directory; the folia-server content it exports comes from Folia anyway,
-        // so reuse the Folia checkout that the previous filter already depends on.
-        gitDir.set(upstreamsDirectory().map { it.dir("folia").dir(".git") })
+        // only receives the output of `filterFoliaServerFromFolia`. That output is already a
+        // Git repository (the previous filter copied a `.git` template into it), so copying
+        // another template over `.git` would fail with FileAlreadyExistsException. Leave
+        // `gitDir` unset: FilterRepo then reuses the `.git` carried by the input and simply
+        // recreates the `base` tag over it.
+        gitDir.unset()
+        gitDir.unsetConvention()
         // Mili end
     }
 }
