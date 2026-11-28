@@ -4,13 +4,15 @@ Date: Sat, 28 Nov 2026 14:00:00 +0800
 Subject: [PATCH] 99-wire-lmili-schedulers
 
 ---
+ src/main/java/org/bukkit/craftbukkit/CraftServer.java | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
 
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 3fac32b42..4160e16dc 100644
+index 71e2c5c63..5595404ec 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-@@ -306,9 +306,13 @@ public final class CraftServer implements Server {
-     private final ServerConfiguration serverConfig = new PaperServerConfiguration();
+@@ -308,9 +308,13 @@ public final class CraftServer implements Server {
+     private final org.leavesmc.leaves.entity.photographer.CraftPhotographerManager photographerManager = new org.leavesmc.leaves.entity.photographer.CraftPhotographerManager(); // Leaves
  
      // Paper start - Folia region threading API
 -    private final io.papermc.paper.threadedregions.scheduler.FoliaRegionScheduler regionizedScheduler = new io.papermc.paper.threadedregions.scheduler.FoliaRegionScheduler(); // Folia - region threading
@@ -26,7 +28,7 @@ index 3fac32b42..4160e16dc 100644
  
      @Override
      public final io.papermc.paper.threadedregions.scheduler.RegionScheduler getRegionScheduler() {
-@@ -321,7 +325,7 @@ public final class CraftServer implements Server {
+@@ -323,7 +327,7 @@ public final class CraftServer implements Server {
      }
  
      @Override
