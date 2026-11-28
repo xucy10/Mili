@@ -7,17 +7,6 @@ plugins {
 }
 
 paperweight {
-    // Mili start - the core fork chain's bottom layer resolves to
-    // .gradle/caches/paperweight/upstreams/paper: `filterPaperServerFromPaper` uses that
-    // checkout both as the git-dir template and as the baseline for Folia's paper-server
-    // patches. The Luminol-era scripts dropped this upstream registration, so on a clean
-    // checkout the task fails input validation (`upstreams/paper/.git` does not exist).
-    upstreams.register("paper") {
-        repo = github("PaperMC", "Paper")
-        ref = providers.gradleProperty("paperRef")
-    }
-    // Mili end
-
     upstreams.register("folia") {
         repo = github("PaperMC", "Folia")
         ref = providers.gradleProperty("foliaRef")

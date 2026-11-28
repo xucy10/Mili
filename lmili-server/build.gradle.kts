@@ -1,5 +1,6 @@
 import io.papermc.fill.model.BuildChannel
 import io.papermc.paperweight.attribute.DevBundleOutput
+import io.papermc.paperweight.core.util.coreExt
 import io.papermc.paperweight.util.*
 import java.time.Instant
 
@@ -101,6 +102,31 @@ paperweight {
 // the repository produced by the intermediate `lmili` fork (upstreams/lmili/folia-server), so
 // lmili's foliaServer patches must be applied before mili filters that directory.
 afterEvaluate {
+    // Mili start - the fork chain's bottom layer is Paper itself, but the patcher only manages a
+    // single upstream (`folia`), so nothing clones Paper into `upstreams/paper`. That checkout is
+    // required by `filterPaperServerFromPaper` as both its content baseline and its `.git`
+    // template, so produce it here the same way the patcher produces `upstreams/folia`.
+    val checkoutPaperRepo = tasks.register(
+        "checkoutPaperRepo",
+        io.papermc.paperweight.core.tasks.CheckoutRepo::class.java,
+    ) {
+        repoName.set("paper")
+        url.set("https://github.com/PaperMC/Paper.git")
+        ref.set(providers.gradleProperty("paperRef"))
+        workDir.set(upstreamsDirectory())
+    }
+    // CoreTasks points `paper.rootDirectory` at a plain path, so every Paper-derived input
+    // (paper-server patches, build-data, ...) would silently use the clone without a task
+    // dependency. Re-bind it to the checkout's output so Gradle wires the producer chain.
+    coreExt.paper.rootDirectory.set(checkoutPaperRepo.flatMap { it.outputDir })
+    tasks.named(
+        "filterPaperServerFromPaper",
+        io.papermc.paperweight.core.tasks.FilterRepo::class.java,
+    ) {
+        dependsOn(checkoutPaperRepo)
+    }
+    // Mili end
+
     tasks.named(
         "filterFoliaServerFromLmili",
         io.papermc.paperweight.core.tasks.FilterRepo::class.java,
