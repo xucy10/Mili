@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Thu, 4 Sep 2025 14:00:00 +0800
+Subject: [PATCH] Fix Villager throws IllegalStateException: World mismatch when entering Nether Portal on Folia
+
+Issue #431: Villager throws IllegalStateException: World mismatch when
+entering Nether Portal on Folia.
+
+In Folia's region threading model, when a Villager enters a Nether Portal
+while inactive (far from players), the entity.inactiveTick() method calls
+this.level().getCurrentWorldData() which checks if the current tick
+thread's world matches the entity's level. When the Villager is in the
+process of being teleported between worlds, the entity's level field may
+not match the current tick thread's world, causing the "World mismatch"
+exception.
+
+This patch fixes the issue by:
+1. Adding a try-catch wrapper (getSafelyWorldData) around
+   getCurrentWorldData() in Entity.inactiveTick() to safely handle the
+   case where the entity's level doesn't match the current tick thread's
+   world.
+2. Ensuring NetherPortalBlock.portalAsync() properly checks tick thread
+   consistency before processing portal teleportation.
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -392,10 +392,13 @@ public abstract class Entity implements EntityAccess, Nameable, EntityComponent
+     public void inactiveTick() {
+         // Lmili: 即使实体处于 inactive 状态，也需要处理传送门逻辑
+         // 否则在百万猪人塔等场景中，远离玩家的猪人永远无法通过传送门
+         if (this.portalProcess != null && !this.portalProcess.hasExpired()) {
+             // 检查传送门速率限制
+-            var worldData = this.level() instanceof ServerLevel level ? level.getCurrentWorldData() : null;
++            // Folia start - region threading - fix World mismatch exception
++            // 安全获取 WorldData，避免传送门处理时抛出 World mismatch 异常
++            var worldData = this.level() instanceof ServerLevel level ? this.getSafelyWorldData(level) : null;
++            // Folia end - region threading - fix World mismatch exception
+             if (worldData != null && worldData.isPortalTeleportationOutOfRate()) {
+                 return;
+             }
+             if (this.handlePortal()) {
+@@ -409,6 +412,24 @@ public abstract class Entity implements EntityAccess, Nameable, EntityComponent
+         }
+     }
+ 
++    // Folia start - region threading - fix World mismatch exception
++    /**
++     * Safely gets the current world data for the given level.
++     * Returns null if the current tick thread's world doesn't match the level
++     * (i.e., the entity is in the process of being teleported between worlds).
++     *
++     * @param level the level to get world data for
++     * @return the world data, or null if the level doesn't match the current tick thread's world
++     */
++    private io.papermc.paper.threadedregions.RegionizedWorldData getSafelyWorldData(ServerLevel level) {
++        try {
++            return level.getCurrentWorldData();
++        } catch (IllegalStateException e) {
++            return null;
++        }
++    }
++    // Folia end - region threading - fix World mismatch exception
++
+     // Paper start
+     public final AABB getBoundingBoxAt(double x, double y, double z) {
+         EntityDimensions dimensions = this.getDimensions(this.getPose());
+diff --git a/net/minecraft/world/level/block/NetherPortalBlock.java b/net/minecraft/world/level/block/NetherPortalBlock.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/level/block/NetherPortalBlock.java
++++ b/net/minecraft/world/level/block/NetherPortalBlock.java
+@@ -184,7 +184,14 @@ public class NetherPortalBlock extends Block implements Portal {
+ 
+     // Folia start - region threading
+     @Override
+     public boolean portalAsync(ServerLevel sourceWorld, Entity portalTarget, BlockPos portalPos) {
++        // Folia start - region threading - fix World mismatch exception
++        // 确保实体和传送门在同一个区域，避免 World mismatch 异常
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(portalTarget)) {
++            return false;
++        }
++        // Folia end - region threading - fix World mismatch exception
++
+         if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(portalTarget)) {
+             return false;
+         }

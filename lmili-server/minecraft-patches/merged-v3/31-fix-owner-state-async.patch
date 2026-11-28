@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sun, 15 Mar 2026 00:00:00 +0800
+Subject: [PATCH] Fix owner state async update: Thread-safe owner state access
+ for TamableAnimal in Folia's region threading model
+
+Issue #152: "Cannot update owner state asynchronously"
+
+In Folia's region threading model, entity data modifications must occur on
+the owning region's tick thread. TamableAnimal.setOwner() and
+setOwnerReference() directly call entityData.set() without thread checks,
+which can cause "Cannot update owner state asynchronously" errors when
+called from a non-owner thread (e.g., during cross-region entity lookups
+or async save operations).
+
+Additionally, the inherited OwnableEntity.getOwner() resolves the entity
+reference via level lookups without thread-safety checks, which can fail
+when the owner entity resides in a different region.
+
+This patch fixes the issue by:
+1. Overriding getOwner() in TamableAnimal to add thread-safety checks,
+   returning null when not on the owning tick thread (matching Projectile's pattern)
+2. Adding getOwnerRaw() that throws via TickThread.ensureTickThread() for
+   callers that must be on the correct thread
+3. Wrapping setOwner() and setOwnerReference() with thread checks that
+   schedule updates on the tick thread when called asynchronously
+
+diff --git a/net/minecraft/world/entity/TamableAnimal.java b/net/minecraft/world/entity/TamableAnimal.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/entity/TamableAnimal.java
++++ b/net/minecraft/world/entity/TamableAnimal.java
+@@ -160,23 +160,53 @@
+         }
+     }
+ 
+     @Override
+     public @Nullable EntityReference<LivingEntity> getOwnerReference() {
+         return this.entityData.get(DATA_OWNERUUID_ID).orElse(null);
+     }
+ 
++    // Folia start - region threading - fix owner state async update
++    @Override
++    public @Nullable LivingEntity getOwner() {
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this)) {
++            return null;
++        }
++        return OwnableEntity.super.getOwner();
++    }
++
++    public @Nullable LivingEntity getOwnerRaw() {
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Cannot update owner state asynchronously");
++        return OwnableEntity.super.getOwner();
++    }
++    // Folia end - region threading - fix owner state async update
++
+     public void setOwner(final @Nullable LivingEntity owner) {
+-        this.entityData.set(DATA_OWNERUUID_ID, Optional.ofNullable(owner).map(EntityReference::of));
++        // Folia start - region threading - fix owner state async update
++        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this)) {
++            this.entityData.set(DATA_OWNERUUID_ID, Optional.ofNullable(owner).map(EntityReference::of));
++        } else {
++            this.getBukkitEntity().taskScheduler.schedule((TamableAnimal nmsEntity) -> {
++                nmsEntity.entityData.set(DATA_OWNERUUID_ID, Optional.ofNullable(owner).map(EntityReference::of));
++            }, null, 1L);
++        }
++        // Folia end - region threading - fix owner state async update
+     }
+ 
+     public void setOwnerReference(final @Nullable EntityReference<LivingEntity> owner) {
+-        this.entityData.set(DATA_OWNERUUID_ID, Optional.ofNullable(owner));
++        // Folia start - region threading - fix owner state async update
++        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this)) {
++            this.entityData.set(DATA_OWNERUUID_ID, Optional.ofNullable(owner));
++        } else {
++            this.getBukkitEntity().taskScheduler.schedule((TamableAnimal nmsEntity) -> {
++                nmsEntity.entityData.set(DATA_OWNERUUID_ID, Optional.ofNullable(owner));
++            }, null, 1L);
++        }
++        // Folia end - region threading - fix owner state async update
+     }
+ 
+     public void tame(final Player player) {
+         this.setTame(true, true);
+         this.setOwner(player);
+         if (player instanceof ServerPlayer serverPlayer) {
+             CriteriaTriggers.TAME_ANIMAL.trigger(serverPlayer, this);
+--
+ 2.39.2.windows.1

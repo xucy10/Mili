@@ -1,15 +1,20 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: xucy <xucy0609@gmail.com>
-Date: Wed, 12 Aug 2026 16:35:16 +0800
-Subject: [PATCH] Restore lost Leaves protocol lifecycle hooks and async
- keepalive branch
+From f4a41fe7639398b09375378705dc8c75e34e63e6 Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:23:34 +0800
+Subject: [PATCH 24/26] [PATCH] Restore lost Leaves protocol lifecycle hooks
+ and async
 
+---
+ net/minecraft/server/MinecraftServer.java                | 2 ++
+ .../server/network/ServerCommonPacketListenerImpl.java   | 7 +++++++
+ net/minecraft/server/players/PlayerList.java             | 9 +++++++++
+ 3 files changed, 18 insertions(+)
 
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 8214d0684d1eca4f94db4cbc87b9662a2eacbd80..a795a899592b55d8f3095ad3469bb799e6f1dd8b 100644
+index b0489dc..09d5dfa 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -2058,6 +2058,8 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2087,6 +2087,8 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
              tickable.run();
          }
  
@@ -19,10 +24,10 @@ index 8214d0684d1eca4f94db4cbc87b9662a2eacbd80..a795a899592b55d8f3095ad3469bb799
  
          // Folia start - region threading - implement flush consolidation
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index a1fe6b35fe28384834620addb29919a76a6805a9..7f1331e390ad80f06f9169586679b9f3c71a488c 100644
+index 40fcb6d..a0fc64d 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -261,6 +261,13 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -260,6 +260,13 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
      protected void keepConnectionAlive() {
          Profiler.get().push("keepAlive");
          long now = Util.getMillis();
@@ -37,12 +42,12 @@ index a1fe6b35fe28384834620addb29919a76a6805a9..7f1331e390ad80f06f9169586679b9f3
          if (this.checkIfClosed(now)) {
              long currTime = System.nanoTime();
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index 5eeb426aa0e9e67f328e4e65babe59243846b5e0..745ccc2d257e38aac5aa7c9785a44784b7d766c7 100644
+index 359215e..e5d9d6e 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
-@@ -363,6 +363,13 @@ public abstract class PlayerList {
+@@ -349,6 +349,13 @@ public abstract class PlayerList {
          );
-         } // Luminol - Async protocol switch
+         } // Lmili - Async protocol switch
          playerConnection.suspendFlushing();
 +
 +        // Leaves start - Bytebuf API
@@ -54,15 +59,15 @@ index 5eeb426aa0e9e67f328e4e65babe59243846b5e0..745ccc2d257e38aac5aa7c9785a44784
          GameRules gameRules = level.getGameRules();
          boolean immediateRespawn = gameRules.get(GameRules.IMMEDIATE_RESPAWN);
          boolean reducedDebugInfo = gameRules.get(GameRules.REDUCED_DEBUG_INFO);
-@@ -550,6 +557,7 @@ public abstract class PlayerList {
+@@ -536,6 +543,7 @@ public abstract class PlayerList {
              );
          }
-         // Luminol end
+         // Lmili end
 +        org.leavesmc.leaves.protocol.core.LeavesProtocolManager.handlePlayerJoin(player); // Leaves - protocol // Mili - moved to end of placeNewPlayer
      }
  
      public void updateEntireScoreboard(final ServerScoreboard scoreboard, final ServerPlayer player) {
-@@ -691,6 +699,7 @@ public abstract class PlayerList {
+@@ -677,6 +685,7 @@ public abstract class PlayerList {
      }
      public net.kyori.adventure.text.@Nullable Component remove(final ServerPlayer player, final net.kyori.adventure.text.Component leaveMessage) {
          // Paper end - Fix kick event leave message not being sent
@@ -70,3 +75,6 @@ index 5eeb426aa0e9e67f328e4e65babe59243846b5e0..745ccc2d257e38aac5aa7c9785a44784
          ServerLevel level = player.level();
          player.awardStat(Stats.LEAVE_GAME);
          // CraftBukkit start - Quitting must be before we do final save of data, in case plugins need to modify it
+-- 
+2.56.1.windows.1
+

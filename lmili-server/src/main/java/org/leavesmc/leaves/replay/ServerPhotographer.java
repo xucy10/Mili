@@ -1,0 +1,264 @@
+/*
+ * This file is part of Leaves (https://github.com/LeavesMC/Leaves)
+ *
+ * Leaves is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Leaves is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Leaves. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package org.leavesmc.leaves.replay;
+
+import ca.spottedleaf.moonrise.common.util.TickThread;
+import com.mojang.authlib.GameProfile;
+import fun.bm.mili.utils.player.RandomProfilePool;
+import io.papermc.paper.threadedregions.RegionizedServer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.ServerStatsCounter;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.phys.Vec3;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.jetbrains.annotations.NotNull;
+// import org.leavesmc.leaves.bot.BotStatsCounter; // Mili - bot system removed
+import org.leavesmc.leaves.entity.photographer.CraftPhotographer;
+import org.leavesmc.leaves.entity.photographer.Photographer;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+public class ServerPhotographer extends ServerPlayer {
+
+    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+
+    private static final List<ServerPhotographer> photographers = new CopyOnWriteArrayList<>();
+
+    public PhotographerCreateState createState;
+    private ServerPlayer followPlayer;
+    private Recorder recorder;
+    private File saveFile;
+    private Vec3 lastPosVec3;
+
+    private final ServerStatsCounter stats;
+
+    private ServerPhotographer(MinecraftServer server, ServerLevel world, GameProfile profile) {
+        super(server, world, profile, ClientInformation.createDefault());
+        // this.gameMode = new ServerPhotographerGameMode(this); // Mili - gameMode is now final
+        this.followPlayer = null;
+        this.stats = new ServerStatsCounter(server, server.getWorldPath(net.minecraft.world.level.storage.LevelResource.PLAYER_STATS_DIR).resolve(profile.id().toString() + ".json"));
+        this.lastPosVec3 = this.position();
+    }
+
+    public static ServerPhotographer createPhotographer(@NotNull PhotographerCreateState state) throws IOException {
+        if (!isCreateLegal(state.id)) {
+            throw new IllegalArgumentException(state.id + " is a invalid photographer id");
+        }
+
+        MinecraftServer server = MinecraftServer.getServer();
+
+        ServerLevel world = ((CraftWorld) state.loc.getWorld()).getHandle();
+        GameProfile profile = RandomProfilePool.getRandomProfile(state.id); // Mili - add cache
+
+        ServerPhotographer photographer = new ServerPhotographer(server, world, profile);
+        photographer.absSnapTo(state.loc.x(), state.loc.y(), state.loc.z(), state.loc.getYaw(), state.loc.getPitch());
+
+        photographer.recorder = new Recorder(photographer, state.option, new File("replay", state.id));
+        photographer.saveFile = new File("replay", state.id + ".mcpr");
+        photographer.createState = state;
+
+        photographer.recorder.start();
+        if (TickThread.isTickThreadFor(world, state.loc.x(), state.loc.z())) {
+            placePhotographer(server, photographer, world, state);
+        } else {
+            RegionizedServer.getInstance().taskQueue.queueTickTaskQueue(
+                    world, state.loc.blockX() >> 4, state.loc.blockZ() >> 4,
+                    () -> placePhotographer(server, photographer, world, state));
+        }
+
+        photographers.add(photographer);
+
+        // TODO record distance
+
+        return photographer;
+    }
+
+    private static void placePhotographer(MinecraftServer server, ServerPhotographer photographer, ServerLevel world, @NotNull PhotographerCreateState state) {
+        server.getPlayerList().placeNewPhotographer(photographer.recorder, photographer, world);
+        photographer.level().getChunkSource().move(photographer);
+        photographer.setInvisible(true);
+
+        LOGGER.info("Photographer {} created", state.id);
+    }
+
+    @Override
+    public void tick() {
+        this.lastPos = this.blockPosition();
+        super.tick();
+
+        if (this.tickCount % 10 == 0) {
+            connection.resetPosition();
+            this.level().getChunkSource().move(this);
+        }
+
+        if (this.followPlayer != null) {
+            if (this.getCamera() == this || this.getCamera().level() != this.level()) {
+                this.setCamera(followPlayer);
+            }
+
+            if (lastPosVec3.distanceToSqr(this.position()) > 1024D) {
+                ((CraftPhotographer) this.getBukkitPlayer()).taskScheduler.schedule(ent -> {
+                    this.getBukkitPlayer().teleportAsync(this.getCamera().getBukkitEntity().getLocation());
+                }, null, 1L);
+            }
+        }
+
+        lastPosVec3 = this.position();
+    }
+
+    @Override
+    public void die(@NotNull DamageSource damageSource) {
+        super.die(damageSource);
+        remove(true);
+    }
+
+    @Override
+    public boolean isInvulnerableTo(@NotNull ServerLevel world, @NotNull DamageSource damageSource) {
+        return true;
+    }
+
+    @Override
+    public boolean hurtServer(@NotNull ServerLevel world, @NotNull DamageSource source, float amount) {
+        return false;
+    }
+
+    @Override
+    public void setHealth(float health) {
+    }
+
+    @NotNull
+    @Override
+    public ServerStatsCounter getStats() {
+        return stats;
+    }
+
+    public void remove(boolean async) {
+        this.remove(async, true);
+    }
+
+    public void remove(boolean async, boolean save) {
+        LOGGER.info("Photographer {} removed", createState.id);
+
+        this.recorder.stop();
+        photographers.remove(this);
+
+        MinecraftServer.getServer().getPlayerList().removePhotographer(this);
+        RandomProfilePool.putProfile(this.gameProfile); // Mili - add cache
+        if (!recorder.isSaved()) {
+            CompletableFuture<Void> future = recorder.saveRecording(saveFile, save);
+            if (!async) {
+                future.join();
+            }
+        }
+    }
+
+    public void setFollowPlayer(ServerPlayer followPlayer) {
+        this.setCamera(followPlayer);
+        this.followPlayer = followPlayer;
+    }
+
+    public ServerPlayer getFollowPlayer() {
+        return followPlayer;
+    }
+
+    public void setSaveFile(File saveFile) {
+        this.saveFile = saveFile;
+    }
+
+    public void pauseRecording() {
+        this.recorder.pauseRecording();
+    }
+
+    public void resumeRecording() {
+        this.recorder.resumeRecording();
+    }
+
+    public static ServerPhotographer getPhotographer(String id) {
+        for (ServerPhotographer photographer : photographers) {
+            if (photographer.createState.id.equals(id)) {
+                return photographer;
+            }
+        }
+        return null;
+    }
+
+    public static ServerPhotographer getPhotographer(UUID uuid) {
+        for (ServerPhotographer photographer : photographers) {
+            if (photographer.getUUID().equals(uuid)) {
+                return photographer;
+            }
+        }
+        return null;
+    }
+
+    public static List<ServerPhotographer> getPhotographers() {
+        return photographers;
+    }
+
+    public Photographer getBukkitPlayer() {
+        return getBukkitEntity();
+    }
+
+    @Override
+    @NotNull
+    public CraftPhotographer getBukkitEntity() {
+        return (CraftPhotographer) super.getBukkitEntity();
+    }
+
+    public static boolean isCreateLegal(@NotNull String name) {
+        if (!name.matches("^[a-zA-Z0-9_]{4,16}$")) {
+            return false;
+        }
+
+        return Bukkit.getPlayerExact(name) == null && ServerPhotographer.getPhotographer(name) == null;
+    }
+
+    public static class PhotographerCreateState {
+
+        public RecorderOption option;
+        public Location loc;
+        public final String id;
+
+        public PhotographerCreateState(Location loc, String id, RecorderOption option) {
+            this.loc = loc;
+            this.id = id;
+            this.option = option;
+        }
+
+        public ServerPhotographer createSync() {
+            try {
+                return createPhotographer(this);
+            } catch (IOException e) {
+                LOGGER.error("Error happened when create photographer: ", e);
+            }
+            return null;
+        }
+    }
+}
+
+

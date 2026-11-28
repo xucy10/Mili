@@ -1,17 +1,17 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: violetc <58360096+s-yh-china@users.noreply.github.com>
-Date: Fri, 7 Feb 2025 14:23:43 +0800
-Subject: [PATCH] Leaves: Xaero Map Protocol
+From 2756839c61244a69e67f145d7dfa129b02cf56dc Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:22:32 +0800
+Subject: [PATCH 08/26] [PATCH] Leaves: Xaero Map Protocol
 
-Co-authored by: violetc <58360096+s-yh-china@users.noreply.github.com>
-As a part of : Leaves (https://github.com/LeavesMC/Leaves)
-Licensed under: GPL-3.0 (https://www.gnu.org/licenses/gpl-3.0.html)
+---
+ net/minecraft/server/players/PlayerList.java | 1 +
+ 1 file changed, 1 insertion(+)
 
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index 1cb76221aef5b9730749c3aa2c9a1463fc81c3a9..50c76094624b17e3af13497a0bc4456c2f24ec02 100644
+index 373d6be..d7bdb59 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
-@@ -1128,6 +1128,7 @@ public abstract class PlayerList {
+@@ -1286,6 +1286,7 @@ public abstract class PlayerList {
          //player.connection.send(new ClientboundSetChunkCacheRadiusPacket(io.papermc.paper.FeatureHooks.getViewDistance(level))); // Paper - rewrite chunk system
          //player.connection.send(new ClientboundSetSimulationDistancePacket(io.papermc.paper.FeatureHooks.getSimulationDistance(level))); // Paper - rewrite chunk system
          // Paper end - view distances
@@ -19,3 +19,6 @@ index 1cb76221aef5b9730749c3aa2c9a1463fc81c3a9..50c76094624b17e3af13497a0bc4456c
          if (level.isRaining()) {
              // CraftBukkit start - handle player weather
              // player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.START_RAINING, 0.0F));
+-- 
+2.56.1.windows.1
+

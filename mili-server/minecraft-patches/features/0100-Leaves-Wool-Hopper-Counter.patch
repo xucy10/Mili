@@ -1,11 +1,14 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Helvetica Volubi <suisuroru@blue-millennium.fun>
-Date: Tue, 11 Aug 2026 21:08:28 +0800
-Subject: [PATCH] Leaves: Wool Hopper Counter
+From c8d673dce3498e6bdb8eb8002beb615467cfb7fe Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:22:34 +0800
+Subject: [PATCH 10/26] [PATCH] Leaves: Wool Hopper Counter
 
+---
+ .../level/block/entity/HopperBlockEntity.java | 50 +++++++++++++++++++
+ 1 file changed, 50 insertions(+)
 
 diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-index 019a320abd6d671e7df99ed9628ad021142be0f7..21c64e51550c0e1b4fae84ff88052c90ea9f1478 100644
+index 1f1aefd..933e4cf 100644
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 @@ -240,8 +240,30 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
@@ -88,3 +91,6 @@ index 019a320abd6d671e7df99ed9628ad021142be0f7..21c64e51550c0e1b4fae84ff88052c90
          boolean changed = false;
          // CraftBukkit start
          if (org.bukkit.event.inventory.InventoryPickupItemEvent.getHandlerList().getRegisteredListeners().length > 0) { // Paper - optimize hoppers
+-- 
+2.56.1.windows.1
+

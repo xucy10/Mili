@@ -1,7 +1,7 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From e1461f097928a87b241878bacd27c6b3b05c0747 Mon Sep 17 00:00:00 2001
 From: xucy10 <someonm20141923@outlook.com>
 Date: Mon, 31 Aug 2026 00:00:00 +0800
-Subject: [PATCH] Guard Connection.flush() against null channel
+Subject: [PATCH 26/26] Guard Connection.flush() against null channel
 
 Leaves fakeplayer (bot) connections use BotConnection with a null channel
 and no real network. Any queued Connection::flush action drained by
@@ -9,13 +9,15 @@ processQueue() would dereference this.channel.eventLoop() and crash the
 region with an NPE on every bot login. Add a null guard directly in
 flush() so every entry point (flushChannel, tickChildren resumeFlushing,
 future callers) is safe for channelless connections.
+---
+ net/minecraft/network/Connection.java | 1 +
+ 1 file changed, 1 insertion(+)
 
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+index 8698ef0..c27e593 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
-@@ -652,9 +652,10 @@
-         }
+@@ -529,6 +529,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
      }
  
      private void flush() {
@@ -23,8 +25,6 @@ index 0000000000000000000000000000000000000000..00000000000000000000000000000000
          if (this.channel.eventLoop().inEventLoop()) {
              this.channel.flush();
          } else {
-             this.channel.eventLoop().execute(() -> this.channel.flush());
-         }
 -- 
-2.39.5
+2.56.1.windows.1
 

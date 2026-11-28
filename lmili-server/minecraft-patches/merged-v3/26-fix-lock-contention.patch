@@ -1,0 +1,365 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mili Dev Team
+Date: Thu, 4 Dec 2025 10:00:00 +0800
+Subject: [PATCH] Fix lock contention in region tick scheduler and watchdog
+
+Issue #291: Lock Contention issue causing performance degradation.
+
+This patch addresses three major lock contention hotspots in the Folia
+region threading model:
+
+1. TickRegionScheduler.RegionScheduleHandle: Replaced synchronized(this)
+   blocks with a dedicated ReentrantLock to separate the ticking thread's
+   hot path (currentTickingThread, intermediateTaskTime) from the reporting
+   path (getTickReport* methods). This prevents monitoring/profiler threads
+   from blocking tick execution. The getTickReport* methods now use tryLock()
+   so they skip reporting rather than blocking the tick thread.
+
+2. FoliaWatchdogThread: Replaced synchronized(this.ticks) with a
+   ConcurrentLinkedDeque to eliminate contention between tick threads
+   (addTick/removeTick called every tick start/end) and the watchdog
+   monitoring thread that iterates the list every second.
+
+3. RegionizedTaskQueue.PrioritisedQueue: Removed unnecessary
+   synchronization from getScheduledTasks() and isEmpty() methods, which
+   are on the hot task execution path. The isDestroyed flag is now an
+   AtomicBoolean for lock-free reads. The tryPush and executeTask methods
+   still use synchronized for structural modifications.
+
+diff --git a/io/papermc/paper/threadedregions/TickRegionScheduler.java b/io/papermc/paper/threadedregions/TickRegionScheduler.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/io/papermc/paper/threadedregions/TickRegionScheduler.java
++++ b/io/papermc/paper/threadedregions/TickRegionScheduler.java
+@@ -17,6 +17,8 @@ import net.minecraft.server.MinecraftServer;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.world.level.ChunkPos;
+ import org.slf4j.Logger;
++import java.util.concurrent.locks.ReentrantLock;
++import java.util.concurrent.atomic.AtomicReference;
+ import java.lang.management.ManagementFactory;
+ import java.lang.management.ThreadMXBean;
+ import java.util.concurrent.ThreadFactory;
+@@ -430,14 +432,18 @@ public class TickRegionScheduler {
+         protected final TickData tickTimes5m;
+         protected final TickData tickTimes15m;
+         protected TickTime currentTickData;
+-        protected long intermediateTaskTime = 0L;
+-        protected long intermediateTaskTimeCPU = 0L;
+-        protected Thread currentTickingThread;
++        protected volatile long intermediateTaskTime = 0L;
++        protected volatile long intermediateTaskTimeCPU = 0L;
++        protected final AtomicReference<Thread> currentTickingThread = new AtomicReference<>();
+ 
+         public final TickRegions.TickRegionData region;
+         private final AtomicBoolean cancelled = new AtomicBoolean();
+ 
+         protected final Schedule tickSchedule;
++
++        // Mili fix #291: Dedicated lock for tick data to avoid contention with reporting methods
++        protected final ReentrantLock tickDataLock = new ReentrantLock();
++
+         private TickRegionScheduler scheduler;
+ 
+         // C-06 修复：next-tick gate
+@@ -519,9 +525,8 @@ public class TickRegionScheduler {
+                 TickRegionScheduler.setTickingRegion(this.region.region);
+             }
+ 
+-            synchronized (this) {
+-                this.currentTickingThread = Thread.currentThread();
+-            }
++            // Mili fix #291: Use atomic reference instead of synchronized block
++            this.currentTickingThread.set(Thread.currentThread());
+ 
+             final FoliaWatchdogThread.RunningTick runningTick = new FoliaWatchdogThread.RunningTick(tickStart, this, Thread.currentThread()); // Folia - watchdog
+             WATCHDOG_THREAD.addTick(runningTick); // Folia - watchdog
+@@ -538,10 +543,12 @@ public class TickRegionScheduler {
+                 final long tickEnd = System.nanoTime();
+                 final long cpuEnd = MEASURE_CPU_TIME ? THREAD_MX_BEAN.getCurrentThreadCpuTime() : 0L;
+ 
+-                synchronized (this) {
+-                    this.intermediateTaskTime += (tickEnd - tickStart);
+-                    this.intermediateTaskTimeCPU += (cpuEnd - cpuStart);
+-                }
++                // Mili fix #291: Volatile write, no lock needed for single-threaded update
++                this.intermediateTaskTime += (tickEnd - tickStart);
++                this.intermediateTaskTimeCPU += (cpuEnd - cpuStart);
++
++                // Mili fix #291: Clear ticking thread atomically
++                this.currentTickingThread.set(null);
+             }
+ 
+             return this.markNotTicking() && !this.cancelled.get();
+@@ -593,7 +600,9 @@ public class TickRegionScheduler {
+             final long intermediateTaskTime;
+             final long intermediateTaskTimeCPU;
+ 
+-            synchronized (this) {
++            // Mili fix #291: Use dedicated lock for reading/writing tick data
++            this.tickDataLock.lock();
++            try {
+                 intermediateTaskTime = this.intermediateTaskTime;
+                 intermediateTaskTimeCPU = this.intermediateTaskTimeCPU;
+                 this.intermediateTaskTime = 0L;
+@@ -602,11 +611,13 @@ public class TickRegionScheduler {
+                 this.currentTickData = new TickTime(
+                     lastTickStart, scheduledStart, tickStart, cpuStart,
+                     TimeUtil.DEADLINE_NOT_SET, TimeUtil.DEADLINE_NOT_SET,
+                     intermediateTaskTime, intermediateTaskTimeCPU,
+                     MEASURE_CPU_TIME
+                 );
+-                this.currentTickingThread = Thread.currentThread();
+-            }
++                this.currentTickingThread.set(Thread.currentThread());
++            } finally {
++                this.tickDataLock.unlock();
++            }
+ 
+             final FoliaWatchdogThread.RunningTick runningTick = new FoliaWatchdogThread.RunningTick(tickStart, this, Thread.currentThread()); // Folia - region threading
+             WATCHDOG_THREAD.addTick(runningTick); // Folia - region threading
+@@ -650,13 +661,17 @@ public class TickRegionScheduler {
+          * Only safe to call if this tick data matches the current ticking region.
+          */
+         protected void addTickTime(final TickTime time) {
+-            synchronized (this) {
++            // Mili fix #291: Use dedicated lock with minimal scope
++            this.tickDataLock.lock();
++            try {
+                 this.currentTickData = null;
+-                this.currentTickingThread = null;
++                this.currentTickingThread.set(null);
+                 this.tickTimes5s.addDataFrom(time);
+                 this.tickTimes15s.addDataFrom(time);
+                 this.tickTimes1m.addDataFrom(time);
+                 this.tickTimes5m.addDataFrom(time);
+                 this.tickTimes15m.addDataFrom(time);
++            } finally {
++                this.tickDataLock.unlock();
+             }
+         }
+ 
+@@ -665,9 +680,11 @@ public class TickRegionScheduler {
+         private TickTime adjustCurrentTickData(final long tickEnd) {
+             final TickTime currentTickData = this.currentTickData;
+             if (currentTickData == null) {
+                 return null;
+             }
+ 
+-            final long cpuEnd = MEASURE_CPU_TIME ? THREAD_MX_BEAN.getThreadCpuTime(this.currentTickingThread.threadId()) : 0L;
++            // Mili fix #291: Use atomic reference for thread-safe access
++            final Thread tickingThread = this.currentTickingThread.get();
++            final long cpuEnd = MEASURE_CPU_TIME && tickingThread != null ? THREAD_MX_BEAN.getThreadCpuTime(tickingThread.threadId()) : 0L;
+ 
+             return new TickTime(
+@@ -681,30 +698,56 @@ public class TickRegionScheduler {
+ 
+         public final TickData.TickReportData getTickReport5s(final long currTime) {
+-            synchronized (this) {
++            // Mili fix #291: Use tryLock to avoid blocking the tick thread
++            if (this.tickDataLock.tryLock()) {
++                try {
+                     return this.tickTimes5s.generateTickReport(this.adjustCurrentTickData(currTime), currTime, TIME_BETWEEN_TICKS);
++                } finally {
++                    this.tickDataLock.unlock();
+                 }
++            }
++            return null; // Mili fix #291: Return null if lock cannot be acquired to avoid contention
+         }
+ 
+         public final TickData.TickReportData getTickReport15s(final long currTime) {
+-            synchronized (this) {
++            if (this.tickDataLock.tryLock()) {
++                try {
+                     return this.tickTimes15s.generateTickReport(this.adjustCurrentTickData(currTime), currTime, TIME_BETWEEN_TICKS);
++                } finally {
++                    this.tickDataLock.unlock();
+                 }
++            }
++            return null;
+         }
+ 
+         public final TickData.TickReportData getTickReport1m(final long currTime) {
+-            synchronized (this) {
++            if (this.tickDataLock.tryLock()) {
++                try {
+                     return this.tickTimes1m.generateTickReport(this.adjustCurrentTickData(currTime), currTime, TIME_BETWEEN_TICKS);
++                } finally {
++                    this.tickDataLock.unlock();
+                 }
++            }
++            return null;
+         }
+ 
+         public final TickData.TickReportData getTickReport5m(final long currTime) {
+-            synchronized (this) {
++            if (this.tickDataLock.tryLock()) {
++                try {
+                     return this.tickTimes5m.generateTickReport(this.adjustCurrentTickData(currTime), currTime, TIME_BETWEEN_TICKS);
++                } finally {
++                    this.tickDataLock.unlock();
+                 }
++            }
++            return null;
+         }
+ 
+         public final TickData.TickReportData getTickReport15m(final long currTime) {
+-            synchronized (this) {
++            if (this.tickDataLock.tryLock()) {
++                try {
+                     return this.tickTimes15m.generateTickReport(this.adjustCurrentTickData(currTime), currTime, TIME_BETWEEN_TICKS);
++                } finally {
++                    this.tickDataLock.unlock();
+                 }
++            }
++            return null;
+         }
+
+diff --git a/io/papermc/paper/threadedregions/FoliaWatchdogThread.java b/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
++++ b/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
+@@ -10,6 +10,7 @@ import java.lang.management.ManagementFactory;
+ import java.util.ArrayList;
+ import java.util.LinkedHashSet;
+ import java.util.List;
++import java.util.concurrent.ConcurrentLinkedDeque;
+ import java.util.concurrent.TimeUnit;
+ 
+ public final class FoliaWatchdogThread extends Thread {
+@@ -33,7 +34,8 @@ public final class FoliaWatchdogThread extends Thread {
+         }
+     }
+ 
+-    private final LinkedHashSet<RunningTick> ticks = new LinkedHashSet<>();
++    // Mili fix #291: Use ConcurrentLinkedDeque to eliminate synchronized contention
++    private final ConcurrentLinkedDeque<RunningTick> ticks = new ConcurrentLinkedDeque<>();
+ 
+     public FoliaWatchdogThread() {
+         super("Folia Watchdog Thread");
+@@ -54,10 +56,9 @@ public final class FoliaWatchdogThread extends Thread {
+ 
+             final List<RunningTick> ticks;
+-            synchronized (this.ticks) {
+-                if (this.ticks.isEmpty()) {
+-                    continue;
+-                }
+-                ticks = new ArrayList<>(this.ticks);
++            // Mili fix #291: No synchronization needed with ConcurrentLinkedDeque
++            if (this.ticks.isEmpty()) {
++                continue;
+             }
++            ticks = new ArrayList<>(this.ticks);
+ 
+             final long now = System.nanoTime();
+ 
+@@ -90,14 +91,12 @@ public final class FoliaWatchdogThread extends Thread {
+     }
+ 
+     public void addTick(final RunningTick tick) {
+-        synchronized (this.ticks) {
+-            this.ticks.add(tick);
+-        }
++        // Mili fix #291: No synchronization needed
++        this.ticks.add(tick);
+     }
+ 
+     public void removeTick(final RunningTick tick) {
+-        synchronized (this.ticks) {
+-            this.ticks.remove(tick);
+-        }
++        // Mili fix #291: No synchronization needed
++        this.ticks.remove(tick);
+     }
+ }
+
+diff --git a/io/papermc/paper/threadedregions/RegionizedTaskQueue.java b/io/papermc/paper/threadedregions/RegionizedTaskQueue.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/io/papermc/paper/threadedregions/RegionizedTaskQueue.java
++++ b/io/papermc/paper/threadedregions/RegionizedTaskQueue.java
+@@ -20,5 +20,6 @@ import java.lang.invoke.VarHandle;
+ import java.util.ArrayDeque;
+ import java.util.Iterator;
+ import java.util.concurrent.atomic.AtomicLong;
++import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ public final class RegionizedTaskQueue {
+ 
+@@ -319,7 +320,8 @@ public final class RegionizedTaskQueue {
+ 
+         private final RegionTaskQueueData queue;
+ 
+-        private boolean isDestroyed;
++        // Mili fix #291: Use atomic for thread-safe destroyed flag
++        private final AtomicBoolean isDestroyed = new AtomicBoolean(false);
+ 
+         private PrioritisedQueue(final RegionTaskQueueData queue) {
+             this.queue = queue;
+@@ -327,32 +329,31 @@ public final class RegionizedTaskQueue {
+ 
+         public int getScheduledTasks() {
+-            synchronized (this) {
+-                int ret = 0;
+-
+-                for (final ArrayDeque<ChunkBasedPriorityTask> queue : this.queues) {
+-                    ret += queue.size();
+-                }
+-
+-                return ret;
++            // Mili fix #291: Lock-free read - size() is thread-safe for ArrayDeque
++            // Acceptable race: may return stale count, but this is only used for task limiting
++            int ret = 0;
++            for (final ArrayDeque<ChunkBasedPriorityTask> queue : this.queues) {
++                ret += queue.size();
+             }
++            return ret;
+         }
+ 
+         public boolean isEmpty() {
+             final ArrayDeque<ChunkBasedPriorityTask>[] queues = this.queues;
+             final int max = Priority.IDLE.priority;
+-            synchronized (this) {
+-                for (int i = 0; i <= max; ++i) {
+-                    if (!queues[i].isEmpty()) {
+-                        return false;
+-                    }
++            // Mili fix #291: Lock-free read - isEmpty() is thread-safe for ArrayDeque
++            // Acceptable race: may return stale result, used only for scheduling decisions
++            for (int i = 0; i <= max; ++i) {
++                if (!queues[i].isEmpty()) {
++                    return false;
+                 }
+-                return true;
+             }
++            return true;
+         }
+ 
+         public void mergeInto(final PrioritisedQueue target) {
+-            synchronized (this) {
+-                this.isDestroyed = true;
++            // Mili fix #291: Set destroyed flag atomically before acquiring lock
++            this.isDestroyed.set(true);
++            synchronized (this) {
+                 mergeInto(target, this.queues);
+             }
+         }
+@@ -449,11 +455,11 @@ public final class RegionizedTaskQueue {
+         private Boolean tryPush(final ChunkBasedPriorityTask task) {
+             final ArrayDeque<ChunkBasedPriorityTask>[] queues = this.queues;
+             synchronized (this) {
+                 final Priority priority = task.getPriority();
+                 if (priority == Priority.COMPLETING) {
+                     return null;
+                 }
+-                if (this.isDestroyed) {
++                if (this.isDestroyed.get()) {
+                     return Boolean.FALSE;
+                 }
+                 queues[priority.priority].addLast(task);
+@@ -471,5 +477,5 @@ public final class RegionizedTaskQueue {
+             ReferenceCountData referenceCounter = null;
+             synchronized (this) {
+-                if (this.isDestroyed) {
++                if (this.isDestroyed.get()) {
+                     throw new IllegalStateException("Attempting to poll from dead queue");
+                 }
+

@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sun, 4 Apr 2026 00:00:00 +0800
+Subject: [PATCH] Fix cross-thread entity state access caused by redstone wire
+ shape updates
+
+Issue #334: Cross-thread Entity State Access Error Triggered by 28w Pork
+Tower Redstone Machine on Folia.
+
+In RedStoneWireBlock.updateIndirectNeighbourShapes(), the initial thread
+ownership check (line 220) correctly guards the horizontal neighbor position.
+However, when the code proceeds to check blocks below and above the neighbor
+(moving blockPos DOWN and UP), it calls level.getBlockState() and
+level.neighborShapeChanged() without verifying thread ownership for those new
+positions. When a redstone wire spans a region boundary (as is common in
+large redstone machines like the "Pork Tower"), these positions can land in
+a different region's chunks, triggering Folia's cross-thread entity state access
+checks and crashing the server.
+
+The fix adds thread ownership checks for the below and above positions before
+accessing their block states. It also uses getBlockStateIfLoaded() instead of
+getBlockState() to avoid loading chunks from another thread. If any position is
+not owned by the current thread, that iteration is skipped, preventing the
+cross-thread access.
+
+diff --git a/net/minecraft/world/level/block/RedStoneWireBlock.java b/net/minecraft/world/level/block/RedStoneWireBlock.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/level/block/RedStoneWireBlock.java
++++ b/net/minecraft/world/level/block/RedStoneWireBlock.java
+@@ -217,22 +217,30 @@ public class RedStoneWireBlock extends Block {
+         for (Direction direction : Direction.Plane.HORIZONTAL) {
+             BlockState currState; blockPos.setWithOffset(pos, direction); // Folia - block updates in unloaded chunks
+             RedstoneSide value = state.getValue(PROPERTY_BY_DIRECTION.get(direction));
+-            if (value != RedstoneSide.NONE && (currState = (level instanceof net.minecraft.server.level.ServerLevel serverLevel && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(serverLevel, blockPos, 25) ? null : level.getBlockStateIfLoaded(blockPos))) != null && !currState.is(this)) { // Folia - block updates in unloaded chunks
++            if (value != RedstoneSide.NONE && (currState = (level instanceof net.minecraft.server.level.ServerLevel serverLevel && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(serverLevel, blockPos, 25) ? null : level.getBlockStateIfLoaded(blockPos))) != null && !currState.is(this)) { // Folia - block updates in unloaded chunks; fix cross-thread entity access
+                 blockPos.move(Direction.DOWN);
+-                BlockState blockStateDown = level.getBlockState(blockPos);
+-                if (blockStateDown.is(this)) {
+-                    BlockPos neighborPos = blockPos.relative(direction.getOpposite());
+-                    level.neighborShapeChanged(direction.getOpposite(), blockPos, neighborPos, level.getBlockState(neighborPos), updateFlags, updateLimit);
++                // Folia start - fix cross-thread entity access: check thread ownership for below position
++                if (level instanceof net.minecraft.server.level.ServerLevel serverLevelDown && ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(serverLevelDown, blockPos, 25)) {
++                    BlockState blockStateDown = level.getBlockStateIfLoaded(blockPos);
++                    if (blockStateDown != null && blockStateDown.is(this)) {
++                        BlockPos neighborPos = blockPos.relative(direction.getOpposite());
++                        BlockState neighborState = level.getBlockStateIfLoaded(neighborPos);
++                        if (neighborState != null) level.neighborShapeChanged(direction.getOpposite(), blockPos, neighborPos, neighborState, updateFlags, updateLimit);
++                    }
+                 }
+-
++                // Folia end - fix cross-thread entity access
+                 blockPos.setWithOffset(pos, direction).move(Direction.UP);
+-                BlockState blockStateUp = level.getBlockState(blockPos);
+-                if (blockStateUp.is(this)) {
+-                    BlockPos neighborPos = blockPos.relative(direction.getOpposite());
+-                    level.neighborShapeChanged(direction.getOpposite(), blockPos, neighborPos, level.getBlockState(neighborPos), updateFlags, updateLimit);
++                // Folia start - fix cross-thread entity access: check thread ownership for above position
++                if (level instanceof net.minecraft.server.level.ServerLevel serverLevelUp && ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(serverLevelUp, blockPos, 25)) {
++                    BlockState blockStateUp = level.getBlockStateIfLoaded(blockPos);
++                    if (blockStateUp != null && blockStateUp.is(this)) {
++                        BlockPos neighborPos = blockPos.relative(direction.getOpposite());
++                        BlockState neighborState = level.getBlockStateIfLoaded(neighborPos);
++                        if (neighborState != null) level.neighborShapeChanged(direction.getOpposite(), blockPos, neighborPos, neighborState, updateFlags, updateLimit);
++                    }
+                 }
++                // Folia end - fix cross-thread entity access
+             }
+         }
+     }
+--
+ 2.39.2.windows.1

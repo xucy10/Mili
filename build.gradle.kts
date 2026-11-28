@@ -13,20 +13,24 @@ paperweight {
 
         patchFile {
             path = "folia-server/build.gradle.kts"
-            outputFile = file("mili-server/build.gradle.kts.base")
-            patchFile = file("mili-server/build.gradle.kts.patch")
+            outputFile = file("lmili-server/build.gradle.kts.base")
+            patchFile = file("lmili-server/build.gradle.kts.patch")
         }
         patchFile {
             path = "folia-api/build.gradle.kts"
-            outputFile = file("mili-api/build.gradle.kts.base")
-            patchFile = file("mili-api/build.gradle.kts.patch")
+            outputFile = file("lmili-api/build.gradle.kts.base")
+            patchFile = file("lmili-api/build.gradle.kts.patch")
         }
 
+        // Mili start - API layer: the Leaves consolidated API patches (LMili set plus the
+        // Mili-only fakeplayer patch) are applied to Folia's patched paper-api. These live in
+        // the paperweight-conventional `features/` subdirectory.
         patchRepo("paperApi") {
             upstreamPath = "paper-api"
             patchesDir = file("mili-api/paper-patches")
             outputDir = file("paper-api")
         }
+        // Mili end
     }
 }
 
@@ -88,11 +92,16 @@ subprojects {
 
     extensions.configure<PublishingExtension> {
         repositories {
-            maven("https://repo.menthamc.org/repository/maven-snapshots/") {
-                name = "MenthaMC"
-                credentials(PasswordCredentials::class) {
-                    username = System.getenv("PRIVATE_MAVEN_REPO_USERNAME")
-                    password = System.getenv("PRIVATE_MAVEN_REPO_PASSWORD")
+            // Only configure MenthaMC if credentials are available (skip in CI for publishing to Sonatype)
+            val mavenUser = System.getenv("PRIVATE_MAVEN_REPO_USERNAME")
+            val mavenPass = System.getenv("PRIVATE_MAVEN_REPO_PASSWORD")
+            if (!mavenUser.isNullOrBlank() && !mavenPass.isNullOrBlank()) {
+                maven("https://repo.menthamc.org/repository/maven-snapshots/") {
+                    name = "MenthaMC"
+                    credentials(PasswordCredentials::class) {
+                        username = mavenUser
+                        password = mavenPass
+                    }
                 }
             }
         }
@@ -101,9 +110,11 @@ subprojects {
     tasks.withType<Javadoc>().configureEach {
         options {
             (this as StandardJavadocDocletOptions).apply {
-                addStringOption("-add-modules", "jdk.incubator.vector")
+                addBooleanOption("Xdoclint:none", true)
                 addStringOption("Xdoclint:none", "-quiet")
+                addBooleanOption("linkTODO", false)
             }
         }
+        isFailOnError = false
     }
 }

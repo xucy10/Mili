@@ -1,14 +1,20 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Bacteriawa <A3167717663@hotmail.com>
-Date: Wed, 21 Jan 2026 16:39:27 +0800
-Subject: [PATCH] Leaves: Leaves plugin
+From b8a8e8acd7b6d926f72d93f1f0a07b235594c150 Mon Sep 17 00:00:00 2001
+From: Mili Dev <dev@localhost>
+Date: Sat, 28 Nov 2026 13:34:01 +0800
+Subject: [PATCH 1/7] 0012-Leaves-Leaves-plugin
 
-Co-authored by: MC_XiaoHei <xiaohei.xor7@outlook.com>
-As part of: Leaves (https://github.com/LeavesMC/Leaves/blob/ea91106ae57fc4cc14e2e0225009cf9919072f7f/leaves-server/paper-patches/features/0013-Leaves-Plugin.patch#L4)
-Licensed under: GPL-3.0 (https://www.gnu.org/licenses/gpl-3.0.html)
+---
+ .../paper/command/PaperPluginsCommand.java    | 22 ++++++++++++---
+ .../plugin/PluginInitializerManager.java      | 13 ++++++++-
+ .../configuration/LegacyPaperMeta.java        |  8 +++++-
+ .../configuration/PaperPluginMeta.java        |  2 +-
+ .../plugin/provider/type/PluginFileType.java  | 16 ++++++++++-
+ .../type/paper/PaperPluginParent.java         | 27 +++++++++++++++++++
+ .../plugin/storage/SimpleProviderStorage.java | 10 +++++++
+ 7 files changed, 90 insertions(+), 8 deletions(-)
 
 diff --git a/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java b/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java
-index 9c49bb7fb8c3ca4b62e73dcfca2669971defb181..b5fc7668d03cf314a8421e72e782da0cb7e6446a 100644
+index 9c49bb7fb..b5fc7668d 100644
 --- a/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java
 +++ b/src/main/java/io/papermc/paper/command/PaperPluginsCommand.java
 @@ -174,28 +174,41 @@ public class PaperPluginsCommand {
@@ -68,7 +74,7 @@ index 9c49bb7fb8c3ca4b62e73dcfca2669971defb181..b5fc7668d03cf314a8421e72e782da0c
          for (final Component component : formatProviders(spigotPlugins)) {
              sender.sendMessage(component);
 diff --git a/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java b/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
-index 5741a60faba70da485053599c9370f0e27e868f4..f3b7e21e4289812482cfbfa0bda6d9b75d7fa115 100644
+index 5741a60fa..f3b7e21e4 100644
 --- a/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
 +++ b/src/main/java/io/papermc/paper/plugin/PluginInitializerManager.java
 @@ -112,19 +112,30 @@ public class PluginInitializerManager {
@@ -104,7 +110,7 @@ index 5741a60faba70da485053599c9370f0e27e868f4..f3b7e21e4289812482cfbfa0bda6d9b7
              if (LOGGER.isDebugEnabled()) {
                  LOGGER.info("Paper plugins ({}):\n - {}", paperPluginNames.size(), String.join("\n - ", paperPluginNames));
 diff --git a/src/main/java/io/papermc/paper/plugin/provider/configuration/LegacyPaperMeta.java b/src/main/java/io/papermc/paper/plugin/provider/configuration/LegacyPaperMeta.java
-index 8cd649c977172f6b757d68565fcbb9eb8ae100a3..c18a94af99c827d73c31279e324e15ec8217a31d 100644
+index 8cd649c97..c18a94af9 100644
 --- a/src/main/java/io/papermc/paper/plugin/provider/configuration/LegacyPaperMeta.java
 +++ b/src/main/java/io/papermc/paper/plugin/provider/configuration/LegacyPaperMeta.java
 @@ -18,7 +18,7 @@ import java.util.List;
@@ -130,7 +136,7 @@ index 8cd649c977172f6b757d68565fcbb9eb8ae100a3..c18a94af99c827d73c31279e324e15ec
          return ConfigurationTransformation.builder()
              .addAction(NodePath.path(), (path, value) -> {
 diff --git a/src/main/java/io/papermc/paper/plugin/provider/configuration/PaperPluginMeta.java b/src/main/java/io/papermc/paper/plugin/provider/configuration/PaperPluginMeta.java
-index fb7c6621e2805f4339c255f6c2e02c55ff4c502e..1832ee98b56b13a2e8dc6881589e1288f3774095 100644
+index fb7c6621e..1832ee98b 100644
 --- a/src/main/java/io/papermc/paper/plugin/provider/configuration/PaperPluginMeta.java
 +++ b/src/main/java/io/papermc/paper/plugin/provider/configuration/PaperPluginMeta.java
 @@ -55,7 +55,7 @@ public class PaperPluginMeta implements PluginMeta {
@@ -143,7 +149,7 @@ index fb7c6621e2805f4339c255f6c2e02c55ff4c502e..1832ee98b56b13a2e8dc6881589e1288
      private String website;
      private String prefix;
 diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/PluginFileType.java b/src/main/java/io/papermc/paper/plugin/provider/type/PluginFileType.java
-index e5a5fcaccfe85298f6fe4b47ba97aa633a8cb855..62c70d1fb20c3dbfad13a4027669d295ac9a39a8 100644
+index e5a5fcacc..62c70d1fb 100644
 --- a/src/main/java/io/papermc/paper/plugin/provider/type/PluginFileType.java
 +++ b/src/main/java/io/papermc/paper/plugin/provider/type/PluginFileType.java
 @@ -23,6 +23,7 @@ import java.util.jar.JarFile;
@@ -178,7 +184,7 @@ index e5a5fcaccfe85298f6fe4b47ba97aa633a8cb855..62c70d1fb20c3dbfad13a4027669d295
      private final String config;
      private final PluginTypeFactory<T, C> factory;
 diff --git a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java
-index 55a6898e95704cddafda1ca5dc0951c7102fe10b..283f046c6f34c83f01e1ca1d80cbd7cc35a2b7d2 100644
+index 55a6898e9..283f046c6 100644
 --- a/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java
 +++ b/src/main/java/io/papermc/paper/plugin/provider/type/paper/PaperPluginParent.java
 @@ -27,6 +27,7 @@ import java.util.jar.JarFile;
@@ -223,7 +229,7 @@ index 55a6898e95704cddafda1ca5dc0951c7102fe10b..283f046c6f34c83f01e1ca1d80cbd7cc
          return new PaperServerPluginProvider(provider);
      }
 diff --git a/src/main/java/io/papermc/paper/plugin/storage/SimpleProviderStorage.java b/src/main/java/io/papermc/paper/plugin/storage/SimpleProviderStorage.java
-index 26422904751647a061397ce978bba752149003cd..884ed63dab16acca83fe8f421762f2561400b1fb 100644
+index 264229047..884ed63da 100644
 --- a/src/main/java/io/papermc/paper/plugin/storage/SimpleProviderStorage.java
 +++ b/src/main/java/io/papermc/paper/plugin/storage/SimpleProviderStorage.java
 @@ -26,6 +26,16 @@ public abstract class SimpleProviderStorage<T> implements ProviderStorage<T> {
@@ -243,3 +249,6 @@ index 26422904751647a061397ce978bba752149003cd..884ed63dab16acca83fe8f421762f256
          this.providers.add(provider);
      }
  
+-- 
+2.56.1.windows.1
+

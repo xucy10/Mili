@@ -1,11 +1,19 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: violetc <58360096+s-yh-china@users.noreply.github.com>
-Date: Tue, 11 Aug 2026 21:22:03 +0800
-Subject: [PATCH] Leaves: Creative fly no clip
+From 97932e59e18e46e28caac44e14b07531c5122e32 Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:22:44 +0800
+Subject: [PATCH 20/26] [PATCH] Leaves: Creative fly no clip
 
+---
+ net/minecraft/world/entity/ExperienceOrb.java |  2 +-
+ net/minecraft/world/entity/player/Player.java | 33 ++++++++++++++++---
+ net/minecraft/world/item/BlockItem.java       |  3 +-
+ .../world/item/StandingAndWallBlockItem.java  |  2 +-
+ .../block/entity/ShulkerBoxBlockEntity.java   |  2 +-
+ .../block/piston/PistonMovingBlockEntity.java |  3 +-
+ 6 files changed, 36 insertions(+), 9 deletions(-)
 
 diff --git a/net/minecraft/world/entity/ExperienceOrb.java b/net/minecraft/world/entity/ExperienceOrb.java
-index 700c9c0d40dee1df6c97f7c63ad731f16bc5f3e7..b95c56e0699fbe16e65efcf010cd514f0ac0962f 100644
+index 700c9c0..b95c56e 100644
 --- a/net/minecraft/world/entity/ExperienceOrb.java
 +++ b/net/minecraft/world/entity/ExperienceOrb.java
 @@ -204,7 +204,7 @@ public class ExperienceOrb extends Entity {
@@ -18,7 +26,7 @@ index 700c9c0d40dee1df6c97f7c63ad731f16bc5f3e7..b95c56e0699fbe16e65efcf010cd514f
              } else {
                  this.followingPlayer = null;
 diff --git a/net/minecraft/world/entity/player/Player.java b/net/minecraft/world/entity/player/Player.java
-index 0eb7d100a97e72b52443927709e0fa9afc6b7d0d..eb1a416017b77b2d99ad30593438d0145ebc51ef 100644
+index 4ab0b98..5011f46 100644
 --- a/net/minecraft/world/entity/player/Player.java
 +++ b/net/minecraft/world/entity/player/Player.java
 @@ -244,8 +244,8 @@ public abstract class Player extends Avatar implements ContainerUser {
@@ -83,7 +91,7 @@ index 0eb7d100a97e72b52443927709e0fa9afc6b7d0d..eb1a416017b77b2d99ad30593438d014
      public boolean isPickable() {
          return !this.isSpectator() && super.isPickable();
 diff --git a/net/minecraft/world/item/BlockItem.java b/net/minecraft/world/item/BlockItem.java
-index 70e7752bd383c712065735324e661f6c1c885537..2d9c105dc9600b9e9d9766e158840af762300cc2 100644
+index 70e7752..2d9c105 100644
 --- a/net/minecraft/world/item/BlockItem.java
 +++ b/net/minecraft/world/item/BlockItem.java
 @@ -148,9 +148,10 @@ public class BlockItem extends Item {
@@ -99,7 +107,7 @@ index 70e7752bd383c712065735324e661f6c1c885537..2d9c105dc9600b9e9d9766e158840af7
  
          org.bukkit.event.block.BlockCanBuildEvent event = new org.bukkit.event.block.BlockCanBuildEvent(
 diff --git a/net/minecraft/world/item/StandingAndWallBlockItem.java b/net/minecraft/world/item/StandingAndWallBlockItem.java
-index 1f17f966882320b3a2ced50b3f73925cd0dfa14c..56dd5a7095912742ab3f2902cefefc7ee21ba4b3 100644
+index 1f17f96..56dd5a7 100644
 --- a/net/minecraft/world/item/StandingAndWallBlockItem.java
 +++ b/net/minecraft/world/item/StandingAndWallBlockItem.java
 @@ -44,7 +44,7 @@ public class StandingAndWallBlockItem extends BlockItem {
@@ -112,7 +120,7 @@ index 1f17f966882320b3a2ced50b3f73925cd0dfa14c..56dd5a7095912742ab3f2902cefefc7e
  
              org.bukkit.event.block.BlockCanBuildEvent event = new org.bukkit.event.block.BlockCanBuildEvent(org.bukkit.craftbukkit.block.CraftBlock.at(context.getLevel(), pos), player, stateForPlacement.asBlockData(), defaultReturn, org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(context.getHand())); // Paper - Expose hand in BlockCanBuildEvent
 diff --git a/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java b/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
-index 8025fec49e6b9550d6154d6e735c6a39a2352f24..2c27de099c203b51b0fb317a8160402b3189e41c 100644
+index 8025fec..2c27de0 100644
 --- a/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
 @@ -153,7 +153,7 @@ public class ShulkerBoxBlockEntity extends RandomizableContainerBlockEntity impl
@@ -125,7 +133,7 @@ index 8025fec49e6b9550d6154d6e735c6a39a2352f24..2c27de099c203b51b0fb317a8160402b
                              MoverType.SHULKER_BOX,
                              new Vec3(
 diff --git a/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java b/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java
-index 15605dacaec3860e476a70dbdd3743e4197f67a6..199f23547fded9b7d311b9cf21484d863748fd1c 100644
+index 15605da..199f235 100644
 --- a/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java
 +++ b/net/minecraft/world/level/block/piston/PistonMovingBlockEntity.java
 @@ -168,7 +168,7 @@ public class PistonMovingBlockEntity extends BlockEntity {
@@ -145,3 +153,6 @@ index 15605dacaec3860e476a70dbdd3743e4197f67a6..199f23547fded9b7d311b9cf21484d86
          NOCLIP.set(pistonDirection);
          Vec3 previousPos = entity.position();
          entity.move(MoverType.PISTON, new Vec3(delta * movement.getStepX(), delta * movement.getStepY(), delta * movement.getStepZ()));
+-- 
+2.56.1.windows.1
+

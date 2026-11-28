@@ -45,6 +45,10 @@ abstract class MockitoAgentProvider : CommandLineArgumentProvider {
 }
 
 dependencies {
+    // Mili - the shared paper-api sources (World#getThreadedRegionizer) reference the region API
+    // in LMili's renamed package; lmili-api ships those classes, so borrow them at compile time only.
+    compileOnly(project(":lmili-api"))
+
     // api dependencies are listed transitively to API consumers
     api("com.google.guava:guava:33.6.0-jre")
     api("com.google.code.gson:gson:2.14.0")
@@ -145,13 +149,12 @@ configurations {
             }
             outgoing {
                 capability(mainCapability)
-                // Paper-MojangAPI has been merged into Paper-API
-                capability("io.papermc.paper:paper-mojangapi:${project.version}")
-                capability("com.destroystokyo.paper:paper-mojangapi:${project.version}")
-                // Conflict with old coordinates
-                capability("com.destroystokyo.paper:paper-api:${project.version}")
-                capability("org.spigotmc:spigot-api:${project.version}")
-                capability("org.bukkit:bukkit:${project.version}")
+                // Mili - do NOT advertise the Paper API compatibility capabilities here:
+                // lmili-server depends on both lmili-api and mili-api, and Gradle rejects a
+                // runtime classpath where two modules provide the same capability
+                // (org.spigotmc:spigot-api / org.bukkit:bukkit / paper-mojangapi).
+                // lmili-api is the single provider of the Paper API surface; this module only
+                // exposes the Mili/Leaves additions on top of it.
             }
         }
     }

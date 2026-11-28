@@ -20,6 +20,11 @@ plugins {
 
 rootProject.name = "mili"
 
+include("lmili-api")
+include("lmili-server")
+// Mili start - restored Mili-only modules layered on top of the LMili base
 include("mili-api")
-include("mili-server")
 include("mili-rust")
+// Mili end
+include(":lmili-api-dev:example:LMiliTestPlugin")
+project(":lmili-api-dev:example:LMiliTestPlugin").projectDir = file("lmili-api-dev/example/LMiliTestPlugin")

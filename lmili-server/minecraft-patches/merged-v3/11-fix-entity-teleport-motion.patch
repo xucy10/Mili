@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Tue, 6 Jan 2026 00:00:00 +0000
+Subject: [PATCH] Fix teleporting an entity does not preserve motion
+
+Issue #441: Teleporting an entity does not preserve motion.
+
+In Folia's region threading model, the vanilla Entity.teleport() throws
+UnsupportedOperationException, so all teleports must go through
+Entity.teleportAsync(). The previous TeleportUtils.teleport() passed
+null for the velocity parameter to teleportAsync(), which means "do not
+change velocity". However, because teleportAsync() is scheduled as a task
+on the entity's tick thread, the entity's delta movement may have already
+been consumed (set to Vec3.ZERO) by the entity's movement tick before the
+teleport task executes. This results in the entity losing its motion state
+after teleportation.
+
+This fix captures the entity's current getDeltaMovement() immediately
+before calling teleportAsync(), and passes it as the velocity parameter.
+This ensures the entity's motion is explicitly preserved regardless of
+when the teleport task runs.
+
+Additionally, a documentation comment is added to teleportSyncSameRegion()
+to clarify that null velocity preserves the entity's current delta movement.
+
+diff --git a/io/papermc/paper/threadedregions/TeleportUtils.java b/io/papermc/paper/threadedregions/TeleportUtils.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/io/papermc/paper/threadedregions/TeleportUtils.java
++++ b/io/papermc/paper/threadedregions/TeleportUtils.java
+@@ -40,10 +40,16 @@ public final class TeleportUtils
+                             }
+                             return;
+                         }
+-                        (useFromRootVehicle ? realFrom.getRootVehicle() : realFrom).teleportAsync(
+-                            ((CraftWorld)loc.getWorld()).getHandle(), pos, null, null, null,
++                        // Lmili start - Preserve entity motion (delta movement) during teleport (fix #441)
++                        final Entity entityToTeleport = useFromRootVehicle ? realFrom.getRootVehicle() : realFrom;
++                        final Vec3 motion = entityToTeleport.getDeltaMovement();
++                        // Explicitly pass the entity's current delta movement so that
++                        // the motion is preserved across teleportation (see issue #441)
++                        entityToTeleport.teleportAsync(
++                            ((CraftWorld)loc.getWorld()).getHandle(), pos, null, null, motion,
+                             cause, teleportFlags, onComplete
+                         );
++                        // Lmili end - Preserve entity motion (delta movement) during teleport (fix #441)
+                     },
+                     (final Entity retired) -> {
+                         if (onComplete != null) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4450,9 +4450,14 @@ public abstract class Entity
+         if (pitch != null) {
+             this.setXRot(pitch.floatValue());
+         }
++        // Lmili start - Fix #441: Preserve entity motion (delta movement) during teleport.
++        // When velocity is null, the entity's current delta movement is preserved.
++        // When velocity is non-null, the entity's delta movement is set to the given value.
++        // This ensures teleporting an entity does not lose its motion state.
+         if (velocity != null) {
+             this.setDeltaMovement(velocity);
+         }
++        // Lmili end - Fix #441
+         this.snapTo(pos.x, pos.y, pos.z);
+         this.setOldPosAndRot();
+         this.resetStoredPositions();
+

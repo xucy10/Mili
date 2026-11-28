@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Thu, 4 Sep 2025 15:00:00 +0800
+Subject: [PATCH] Fix Zombie thread check failure: Accessing entity state off owning region's thread
+
+Issue #386: Zombie entity throws "Thread failed main thread check: Accessing
+entity state off owning region's thread" when accessing entity state from a
+non-owner thread in Folia's region threading model.
+
+Root Cause:
+The Zombie.tick() method accesses entity state (isAlive(), isNoAi(),
+isUnderWaterConverting(), isEyeInFluid(), getEntityData()) without verifying
+the current thread owns the entity's region. In Folia's region threading model,
+when a Zombie is ticked from a non-owner thread (e.g., during region
+transitions or async chunk loading), these accesses throw thread check failures.
+
+Additionally, hurtServer() spawns reinforcement Zombies without checking thread
+ownership, which can cause the newly spawned reinforcement to be ticked
+immediately on the wrong thread.
+
+This patch fixes the issue by:
+1. Adding TickThread.isTickThreadFor(this) check at the start of tick()
+2. Adding thread ownership check in hurtServer() before reinforcement spawning
+3. Adding thread ownership check in doHurtTarget() before entity state access
+4. Wrapping reinforcement spawn position check to verify same-region ownership
+
+diff --git a/net/minecraft/world/entity/monster/zombie/Zombie.java b/net/minecraft/world/entity/monster/zombie/Zombie.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/entity/monster/zombie/Zombie.java
++++ b/net/minecraft/world/entity/monster/zombie/Zombie.java
+@@ -220,24 +220,29 @@
+     }
+ 
+     @Override
+     public void tick() {
+-        if (this.level() instanceof ServerLevel serverLevel && this.isAlive() && !this.isNoAi()) {
++        // Folia start - region threading - fix thread check failure
++        // Skip entity state checks if current thread doesn't own this entity's region
++        if (this.level() instanceof ServerLevel serverLevel
++            && ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this)
++            && this.isAlive() && !this.isNoAi()) {
++            // Folia end - region threading - fix thread check failure
+             if (this.isUnderWaterConverting()) {
+                 this.conversionTime--;
+                 if (this.conversionTime < 0) {
+                     this.doUnderWaterConversion(serverLevel);
+                 }
+             } else if (this.convertsInWater()) {
+                 if (this.isEyeInFluid(FluidTags.WATER)) {
+                     this.inWaterTime++;
+                     if (this.inWaterTime >= 600) {
+                         this.startUnderWaterConversion(300);
+                     }
+                 } else {
+                     this.inWaterTime = -1;
+                 }
+             }
+         }
+ 
+         super.tick();
+     }
+@@ -333,6 +338,9 @@
+         }
+ 
+         if (target != null
++            // Folia start - region threading - check thread ownership before spawning
++            && ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this)
++            // Folia end - region threading - check thread ownership before spawning
+             && level.getDifficulty() == Difficulty.HARD
+             && this.random.nextFloat() < this.getAttributeValue(Attributes.SPAWN_REINFORCEMENTS_CHANCE)
+             && level.isSpawningMonsters()) {
+@@ -360,6 +368,11 @@
+                 if (SpawnPlacements.isSpawnPositionOk(type, level, spawnPos)
+                     && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.REINFORCEMENT, spawnPos, level.getRandom())) {
+                     reinforcement.setPos(xt, yt, zt);
++                    // Folia start - region threading - ensure reinforcement spawns in same region
++                    if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, spawnPos)) {
++                        continue;
++                    }
++                    // Folia end - region threading - ensure reinforcement spawns in same region
+                     if (!level.hasNearbyAlivePlayerThatAffectsSpawningForZombie(xt, yt, zt, 7.0) // Paper - affects spawning api // Leaf - Optimize nearby alive players for spawning
+                         && level.isUnobstructed(reinforcement)
+                         && level.noCollision(reinforcement)
+@@ -387,5 +400,10 @@
+     @Override
+     public boolean doHurtTarget(final ServerLevel level, final Entity target) {
++        // Folia start - region threading - check thread ownership before accessing state
++        if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this)) {
++            return false;
++        }
++        // Folia end - region threading - check thread ownership before accessing state
+         boolean result = super.doHurtTarget(level, target);
+         if (result) {
+             float difficulty = level.getCurrentDifficultyAt(this.blockPosition()).getEffectiveDifficulty();

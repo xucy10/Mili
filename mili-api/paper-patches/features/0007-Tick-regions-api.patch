@@ -14,6 +14,7 @@ index b202bdb84bae23f7b2b5af591879a032f6378a25..320ce229a0163e4f1981f6b71b71ea8f
      }
 +
 +    // Luminol start - Tick regions api
-+    me.earthme.luminol.api.ThreadedRegionizer getThreadedRegionizer();
++    // Mili - the region API lives in LMili's renamed package on this baseline
++    fun.bm.mili.lmili.api.ThreadedRegionizer getThreadedRegionizer();
 +    // Luminol end - Tick regions api
  }

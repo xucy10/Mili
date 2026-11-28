@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sun, 11 Apr 2026 00:00:00 +0800
+Subject: [PATCH] Fix hoppers failing to pick up items frequently
+
+Issue #209: Hoppers fail to pick up items frequently.
+
+In HopperBlockEntity.entityInside(), when an item entity enters the hopper's
+suck zone, the code calls tryMoveItems() which checks entity.isOnCooldown().
+If the hopper is on cooldown (e.g., from a recent item ejection to a
+destination container), the entire tryMoveItems() returns false and the item
+pickup is silently skipped.
+
+In Folia's region threading model, entityInside() is invoked from
+HopperBlock.entityInside() which is called by the block's entity collision
+processing. However, for items that are already resting on the hopper (within
+the suck AABB), the entityInside callback may not fire again on subsequent
+ticks because the entity has not "re-entered" the block. This means that
+during the cooldown window, items sitting on the hopper are never picked up
+until the cooldown expires AND the item happens to trigger entityInside again
+(e.g., from a slight position update).
+
+This creates a frequent and visible problem: items accumulate on top of
+hoppers instead of being sucked in, especially in high-throughput systems
+where the hopper is constantly transferring items and thus frequently on
+cooldown.
+
+The fix bypasses the cooldown check in entityInside() by directly calling
+addItem() for item entities. Picking up items from the world is a distinct
+operation from transferring items between inventories, and should not be
+blocked by the transfer cooldown. The cooldown exists to prevent excessive
+inter-inventory transfers per tick, but sucking in items from the ground is
+a player-expected behavior that should always work.
+
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -781,7 +781,15 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             && !itemEntity.getItem().isEmpty()
+             && entity.getBoundingBox().move(-pos.getX(), -pos.getY(), -pos.getZ()).intersects(hopper.getSuckAabb())) {
+-            tryMoveItems(level, pos, blockState, hopper, () -> addItem(hopper, itemEntity));
++            // Mili fix #209: Bypass cooldown check for item pickup from world.
++            // tryMoveItems() checks isOnCooldown() which causes items to be skipped
++            // when the hopper is on transfer cooldown. In Folia's region threading model,
++            // entityInside() may not re-fire for items already within the suck zone,
++            // causing items to accumulate on hoppers. Directly call addItem() to ensure
++            // items are always picked up regardless of transfer cooldown state.
++            // The cooldown is meant for inter-inventory transfers, not world item pickup.
++            if (blockState.getValue(HopperBlock.ENABLED)) {
++                addItem(hopper, itemEntity);
++            }
+         }
+     }
+--
+ 2.39.2.windows.1

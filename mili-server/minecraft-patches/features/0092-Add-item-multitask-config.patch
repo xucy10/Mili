@@ -1,11 +1,14 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Libalpm64 <Levamara@proton.me>
-Date: Tue, 11 Aug 2026 21:06:18 +0800
-Subject: [PATCH] Add item multitask config
+From de31ac443c6e7ad3449a418cceca3ef81513bf62 Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:21:56 +0800
+Subject: [PATCH 02/26] [PATCH] Add item multitask config
 
+---
+ .../network/ServerGamePacketListenerImpl.java      | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
 
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index a87e40c76156ae66a3fb9c7dee2e2461337b15f7..108cd2eddbcada496708c99755052b018c576558 100644
+index 2c3fb38..f47058c 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -2189,7 +2189,11 @@ public class ServerGamePacketListenerImpl
@@ -37,3 +40,6 @@ index a87e40c76156ae66a3fb9c7dee2e2461337b15f7..108cd2eddbcada496708c99755052b01
  
              this.player.getInventory().setSelectedSlot(packet.getSlot());
              this.player.resetLastActionTime();
+-- 
+2.56.1.windows.1
+

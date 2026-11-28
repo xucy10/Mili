@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Thu, 4 Sep 2025 15:00:00 +0800
+Subject: [PATCH] Fix getEntities async thread check failure for virtual threads
+
+Issue #381: "Thread failed main thread check: Cannot getEntities asynchronously"
+
+Root Cause:
+The getEntitiesOfClass() and moonrise$getHardCollidingEntities() methods
+in ServerLevel were missing the Mili virtual thread skip pattern that
+other getEntities() overloads already had. In Folia's region threading
+model, TickThread.ensureTickThread() throws when called from a non-tick
+thread. However, Mili's virtual threads (managed by RegionDataThreadLocal)
+are safe to call these methods because they hold proper region context.
+
+Without the skip, when virtual threads called getEntitiesOfClass() or
+moonrise$getHardCollidingEntities(), they would hit the raw Folia thread
+check and throw "Cannot getEntities asynchronously" even though the
+virtual thread has proper region ownership.
+
+This patch fixes the issue by:
+1. Adding the same RegionDataThreadLocal skip pattern to getEntitiesOfClass()
+2. Adding the same skip pattern to moonrise$getHardCollidingEntities()
+3. Making all four getEntities entry points consistent in thread checking
+
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -213,6 +213,11 @@
+     }
+ 
+     @Override
+     public final <T extends Entity> List<T> getEntitiesOfClass(final Class<T> entityClass, final AABB boundingBox, final Predicate<? super T> predicate) {
++        // Mili start - skip tick thread check for virtual threads
++        if (fun.bm.mili.lmili.thread.regiontick.RegionDataThreadLocal.getCurrent() == null) {
++            ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)this, boundingBox, "Cannot getEntities asynchronously"); // Folia - region threading
++        }
++        // Mili end
+         Profiler.get().incrementCounter("getEntities");
+         final List<T> ret = new java.util.ArrayList<>();
+
+@@ -223,5 +228,10 @@
+ 
+     @Override
+     public final List<Entity> moonrise$getHardCollidingEntities(final Entity entity, final AABB box, final Predicate<? super Entity> predicate) {
++        // Mili start - skip tick thread check for virtual threads
++        if (fun.bm.mili.lmili.thread.regiontick.RegionDataThreadLocal.getCurrent() == null) {
++            ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)this, box, "Cannot getEntities asynchronously"); // Folia - region threading
++        }
++        // Mili end
+         Profiler.get().incrementCounter("getEntities");
+         final List<Entity> ret = new java.util.ArrayList<>();

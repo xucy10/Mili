@@ -5,7 +5,7 @@
 <h1 align="center">Mili</h1>
 
 <p align="center">
-  <strong>A high-performance Minecraft server core based on Folia, featuring Rust native acceleration and deep technical-play compatibility</strong>
+  <strong>A high-performance Minecraft server core based on Folia: a purer region-threading experience, more APIs, better stability</strong>
 </p>
 
 <p align="center">
@@ -13,9 +13,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Minecraft-26.2-green" alt="Minecraft 26.2">
+  <img src="https://img.shields.io/badge/Minecraft-1.21.x_(26.2)-green" alt="Minecraft 26.2">
   <img src="https://img.shields.io/badge/JDK-25+-orange" alt="JDK 25+">
-  <img src="https://img.shields.io/badge/Rust-edition%202024-red" alt="Rust edition 2024">
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0">
 </p>
 
@@ -23,7 +22,7 @@
 
 ## Overview
 
-Mili is a Minecraft server core built on the **Paper → Folia** fork chain, designed for **technical / survival-circuit servers**. On top of Folia's region-based multithreading model, it provides redstone compatibility fixes, vanilla behavior toggles, Rust native acceleration, and a complete Carpet/Leaves protocol compatibility layer.
+Mili is a Minecraft server core built on the **Paper → Folia** fork chain. The goal is to be a **pure Folia**: no technical/redstone mechanic modifications, no client-protocol hacks — just **more APIs, stability fixes and bug fixes**, plus general-purpose performance optimizations on top of Folia's region-based multithreading model.
 
 ### Fork Chain
 
@@ -34,70 +33,53 @@ Minecraft (vanilla)
               └── Mili (this project)
 ```
 
-> Mili was originally derived from Lophine/Luminol but has since migrated to be directly based on Folia, with Luminol's optimization source code merged in.
-> Luminol, Lophine, and Hyacinthusweight have all been deleted. Mili is the independent continuation of this technology line.
+> Mili is now a server directly based on Folia, with package name `fun.bm.mili.lmili`.
 
 ---
 
 ## Core Features
-
-### Rust Native Acceleration (`mili-rust`)
-
-Bridges Rust-compiled native libraries (`mili_optimizer.dll` / `.so` / `.dylib`) via JNI for zero-copy batch acceleration of high-frequency computation paths:
-
-| Module | Function | Highlights |
-|--------|----------|------------|
-| `config.rs` | TOML config read/write | `toml_edit` preserves comments, JSON ↔ TOML conversion |
-| `entity_cull.rs` | Entity frustum culling | 6-plane AABB frustum test, DirectByteBuffer zero-copy, Rayon parallel |
-| `frustum.rs` | Frustum construction & testing | Build from camera params or projection matrix, sphere/AABB/point tests |
-| `jni_bridge.rs` | JNI bridge layer | Batch-only, one JNI call processes all entities |
-
-**Zero-copy design**: Java packs entity data into `DirectByteBuffer`; Rust reads memory directly via `GetDirectBufferAddress`, avoiding data copies across the JNI boundary. Only M JNI calls per tick (M = number of observers), not N×M (N = entity count).
-
-**Safety design**: All JNI entry points wrapped with `catch_unwind(AssertUnwindSafe(...))` to prevent panics from crossing the boundary; `#[unsafe(no_mangle)]` compliant with edition 2024; `overflow-checks=true` prevents arithmetic overflow UB.
 
 ### Folia Stability Fixes
 
 - **Region Balancer**: Shared thread pool + priority queue replacing Folia's per-region exclusive threads, dynamic load balancing
 - **Region Load Monitor**: Lock-free sliding window for region tick time statistics
 - **Adaptive TPS Manager**: Dynamically adjusts TPS based on real-time load
-- **Cross-Region Helper**: Typed cross-region event queue (redstone signals, entity damage, block notifications, etc.)
+- **Cross-Region Helper**: Typed cross-region event queue (entity damage, block notifications, etc.)
 - **RegionTaskIdRegistry**: Global UUID registry preventing cross-chunk task ID collisions that cause crashes
 - **Global Entity Counter**: Aggregates mob counts by region, avoiding O(entities) scans
 - **Thread safety hardening**: Project-wide `catch(Exception)` → `catch(Throwable)` fix, preventing OOM/StackOverflow Errors from silently killing scheduler threads
 
-### Redstone & Technical Compatibility
+### Bug Fixes
 
-Redstone/technical fixes ported from Leaves and adapted for Folia:
+Numerous fixes targeting Folia's region threading model, including (but not limited to):
 
-- **Update Suppression**: Catches `UpdateSuppressionException` to prevent server crashes, preserves dropped items, does not roll back placed blocks
-- **Redstone ignore upwards update**: Restores 1.20.1/1.19 redstone dust/repeater/comparator upward update behavior
-- **Instant Block Updater**: `InstantNeighborUpdater` replaces `CollectingNeighborUpdater`
-- **Old block remove behavior**: Restores pre-1.21 `onRemove` semantics
-- **Wool Hopper Counter**: Hopper counter via wool colors + `/counter` command
+- Player respawn placement corrections; a series of race fixes around entity teleportation (cross-region / ender pearls / dimension switching)
+- Guards against off-region pathfinding / leashing / target selection
+- Fixes for delayed POI updates, chunk reload detection, dragon part synchronization
+- RegionizedTaskQueue concurrent reference corrections
 
-### Carpet / Protocol Compatibility
+### General Performance Optimizations
 
-| Protocol | Description |
-|----------|-------------|
-| **Carpet** | 50+ Carpet/TIS/AMS rule mappings, TPS/mobcaps/counter HUD sync |
-| **TISCM** | `tiscm:network/v1`, MSPT broadcast, handshake |
-| **XaeroMap** | Xaero map channel support |
-| **Jade** | Jade server data provider |
-| **Syncmatica** | Litematic synchronization |
-| **Servux** | Servux client service |
-| **REI** | Roughly Enough Items server protocol |
-| **BBOR** | Bounding Box Outline Reloaded |
-| **AppleSkin** | Hunger/saturation sync |
-| **Alternative Block Placement** | Accurate/Carpet/Litematica placement protocol |
+General-purpose optimizations from Gale / Lithium / Pufferfish / SparklyPaper / Kaiiju / Petal / Krypton / Leaves and others (none of which alter technical gameplay behavior), for example:
 
-### Fake Player / Bot System
+- Data structure optimizations for noise generation, AI attributes, brain maps, criterion maps
+- Zero-movement entity move skipping, variable entity wake-up duration, optimized canSee checks
+- Reduced chunk loading lookups, projectile chunk loading reduction, region-limited pathfinding
+- Network/protocol layer optimizations, chunk delta compression
+- Villager lobotomize optimization, sensor work reduction
 
-Ported from Leaves and adapted for Folia. Supports creating/managing/removing fake players, persistent bots, inventory access, action execution (attack, break, fish, jump, move, etc.), with a complete Java event API.
+### API Extensions
 
-### ReplayMod Photographer
+More capabilities on top of the Folia/Paper API:
 
-Supports creating ReplayMod photographer entities for recording, with `Photographer` / `PhotographerManager` API.
+| API | Description |
+|-----|-------------|
+| **Tick Regions API** | APIs for querying/operating tick regions (`ThreadedRegion`, `RegionStats`, etc.) |
+| **ReplayMod Photographer** | Create ReplayMod photographer entities for recording, `Photographer` / `PhotographerManager` API |
+| **Bytebuf API** | Custom packet read/write API for plugins |
+| **Async entity teleport events** | `EntityTeleportAsyncEvent`, `PreEntityPortalEvent`, `PostEntityPortalEvent`, etc. |
+| **Waypoint API** | Entity waypoint tracking and restoration API |
+| **ThreadedRegionizer** | API to obtain the global `ThreadedRegionizer` instance |
 
 ---
 
@@ -108,7 +90,6 @@ Supports creating ReplayMod photographer entities for recording, with `Photograp
 | Dependency | Version | Notes |
 |------------|---------|-------|
 | JDK | 25+ | Build toolchain (Mili 26.2 branch requires Java 25, not JDK 21) |
-| Rust | stable (edition 2024) | Optional, for compiling native optimization library |
 | Git | 2.x | Enable long path support on Windows |
 
 ### Build Steps
@@ -127,25 +108,12 @@ git config --global core.longpaths true
 # 4. Inject Kotlin support
 python scripts/inject_kotlin.py
 
-# 5. Compile Rust native library (optional, falls back to pure Java if missing)
-./gradlew :mili-rust:stageRustBinary
-
-# 6. Build Paperclip JAR
-./gradlew :mili-server:createMojmapPaperclipJar
+# 5. Build Paperclip JAR
+./gradlew :mili-server:createPaperclipJar
 ```
 
 Build artifacts in `mili-server/build/libs/`:
-- `mili-paperclip-26.2-R0.1-SNAPSHOT.jar` — runnable Paperclip JAR
-- `mili_optimizer.dll` / `.so` / `.dylib` — Rust native optimization library (packaged in JAR)
-
-### Rust Standalone Build & Test
-
-```bash
-cd mili-rust/src/rust
-cargo build --release    # Build
-cargo clippy --release   # Lint check (0 warnings)
-cargo test --release     # Run unit tests (28 tests)
-```
+- `mili-26.2-paperclip.jar` — runnable Paperclip JAR
 
 ---
 
@@ -161,7 +129,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("fun.bm.mili:mili-api:26.2-R0.1-SNAPSHOT")
+    compileOnly("io.github.xucy10:lmili-api:26.2-R0.1")
 }
 ```
 
@@ -176,12 +144,12 @@ dependencies {
 </repositories>
 
 <dependencies>
-  <dependency>
-    <groupId>fun.bm.mili</groupId>
-    <artifactId>mili-api</artifactId>
-    <version>26.2-R0.1-SNAPSHOT</version>
-    <scope>provided</scope>
-  </dependency>
+<dependency>
+  <groupId>io.github.xucy10</groupId>
+  <artifactId>lmili-api</artifactId>
+  <version>26.2-R0.1</version>
+  <scope>provided</scope>
+</dependency>
 </dependencies>
 ```
 
@@ -192,84 +160,72 @@ dependencies {
 ```
 Mili/
 ├── mili-api/                  # Mili API module
-│   └── src/main/java/         #   Bot, Photographer, event API
+│   └── src/main/java/         #   Event API, Photographer, Bytebuf
 ├── mili-server/               # Mili server core
-│   ├── minecraft-patches/     #   Patch files (121 features/ + resources/ + sources/)
+│   ├── minecraft-patches/     #   97 feature patches (features/)
+│   ├── paper-patches/         #   Paper API/Server layer patches
 │   └── src/main/
 │       └── java/fun/bm/mili/  #   Java source
 │           ├── bridge/        #     Chunk-region bridge
-│           ├── carpet/        #     Carpet compatibility
 │           ├── chunk/         #     Chunk system
 │           ├── command/       #     Command system
-│           ├── config/        #     Config modules
+│           ├── config/        #     Config modules (TOML, pure Java implementation)
 │           ├── metrics/       #     bStats metrics
 │           ├── portal/        #     Portal management
-│           ├── protocol/      #     Protocol compatibility
-│           ├── rust/          #     Rust JNI Java-side utilities
-│           ├── utils/         #     Utilities (region scheduling, network, memory, etc.)
-│           │   └── concurrent/#     Concurrent data structures
+│           ├── utils/         #     Utilities (region scheduling, network optimization, memory management, etc.)
 │           └── villager/      #     Villager optimizer
-├── mili-rust/                 # Rust native optimization module
-│   ├── src/main/java/         #   JNI bridge Java side (RustBridge.java)
-│   └── src/rust/src/          #   Rust source (edition 2024)
-│       ├── config.rs          #   TOML config read/write
-│       ├── entity_cull.rs     #   Entity frustum culling
-│       ├── frustum.rs         #   Frustum construction & testing
-│       ├── jni_bridge.rs      #   JNI exported functions
-│       └── lib.rs             #   crate entry
+├── lmili-api/                 # LMili extra API sources (package fun.bm.mili.lmili)
+├── folia-server/              # Folia submodule (upstream, do not modify directly)
+├── paper-server/              # Paper server (patch application target)
+├── paper-api/                 # Paper API (patch application target)
 ├── docs/                      # Documentation
-│   ├── WIKI.md                #   Wiki (full feature index, in Chinese)
-│   ├── CONTRIBUTING.md        #   Contributing guide (Chinese)
-│   └── carpet-compat-status.md#   Carpet rule compatibility status
 ├── build.gradle.kts           # Root build script
-└── gradle.properties          # Version & upstream ref config
+└── gradle.properties          # Version & upstream ref configuration
 ```
 
 ---
 
 ## Configuration
 
-Mili provides two TOML config files:
+Mili provides a TOML configuration file (pure Java parsing implementation):
 
 | File | Package | Description |
 |------|---------|-------------|
-| `mili_config.toml` | `fun.bm.mili.config.modules` | Main config: game mechanics, experimental features, fix toggles |
-| `mili_carpet_config.toml` | `fun.bm.mili.carpet.config.modules` | Carpet compatibility rule mappings |
+| `lmili_config.toml` | `fun.bm.mili.config.modules` | Main config: feature toggles, experiments, fixes and optimizations |
 
 Config categories:
 
-| Category | Description | Representative modules |
-|----------|-------------|------------------------|
-| `function` | Game mechanics & utilities | `LanguageConfig`, `FakeplayerConfig`, `ContainerExpansionConfig` |
-| `experiment` | Experimental performance/concurrency | `RegionBalancerConfig`, `CrossRegionHelperConfig` |
-| `optimizations` | Performance optimizations | `NetworkOptimizerConfig`, `MmapRegionStorageConfig` |
-| `fixes` | Crash fixes | `UpdateSuppressionCrashFixConfig` |
-| `misc` | Miscellaneous | `AutoUpdateConfig`, `BStatsConfig` |
-| `carpet` | Carpet rule mappings | `CoreConfig`, `GeneralCompatConfig` |
+| Category | Description | Example modules |
+|----------|-------------|-----------------|
+| `function` | Gameplay mechanics & utilities | `LanguageConfig`, `TpsBarConfig`, `RegionBarConfig` |
+| `experiment` | Experimental performance/concurrency features | `RegionBalancerConfig`, `CrossDimensionTeleportQueueConfig` |
+| `optimizations` | Performance optimizations | `NetworkOptimizerConfig`, `MmapRegionStorageConfig`, `VillagerOptimizerConfig` |
+| `fixes` | Crash/behavior fixes | `PortalLinkFixConfig`, `CollisionBehaviorConfig` |
+| `misc` | Miscellaneous | `AutoUpdateConfig`, `BStatsConfig`, `ServerModNameConfig` |
 
 ---
 
 ## Patch Workflow
 
-Mili uses the **Hyacinthusweight** (paperweight-based) patch system with 121 feature patches:
+Mili manages feature patches with the **Hyacinthusweight** (paperweight-based) patch system:
 
-1. Modify code in `mili-server/src/minecraft/` or `mili-api/`
+1. Modify code in `mili-server/src/minecraft/java/`
 2. Commit changes: `git commit -m "description"`
 3. Rebuild patches: `./gradlew :mili-server:rebuildAllServerPatches`
-4. Commit patch files and push
+4. Commit the patch files and push
 
-Files under `mili-server/src/minecraft/java/` are generated and will be overwritten by `applyAllPatches`. Changes must be made through patch files in `minecraft-patches/features/`.
+Edits to generated files under `mili-server/src/minecraft/java/` are overwritten by `applyAllPatches`; changes must go through patch files in `minecraft-patches/features/`.
 
-See [Contributing Guide](docs/CONTRIBUTING_EN.md) for details.
+See the [contributing guide](docs/CONTRIBUTING_EN.md) for details.
 
 ---
 
 ## Contributing
 
-Pull Requests and Issues are welcome! Please read:
+Pull requests and issues are welcome! Please read first:
 
-- [Contributing Guide (EN)](docs/CONTRIBUTING_EN.md) | [贡献指南（中文）](docs/CONTRIBUTING.md)
-- When reporting issues, include full logs, environment info, and reproduction steps
+- [Contributing guide](docs/CONTRIBUTING_EN.md)
+- When reporting issues, include full logs, environment info and reproduction steps
 
 ---
 
@@ -279,17 +235,19 @@ Pull Requests and Issues are welcome! Please read:
 |---------|------|
 | Folia (direct upstream) | https://github.com/PaperMC/Folia |
 | Paper | https://github.com/PaperMC/Paper |
-| LeavesMC (major feature source) | https://github.com/LeavesMC/Leaves |
+| Lophine (former direct upstream) | https://github.com/LophineLabs/Lophine, continued by its original developer |
 
 ---
 
 ## Community
 
-[Discord](https://discord.com/invite/BSa67dbvVf)
+<!-- [Discord](https://discord.com/invite/BSa67dbvVf) -->
 
-## Thanks
+QQ Group: (TBA)
 
-Thanks to all contributors and sponsors for their continued support. If this project helps you, please consider starring the repository.
+## Acknowledgements
+
+Thanks to all contributors and sponsors for their continued support. If this project helps you, please give us a star on GitHub.
 
 ## License
 

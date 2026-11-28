@@ -1,11 +1,22 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Bacteriawa <A3167717663@hotmail.com>
-Date: Tue, 11 Aug 2026 21:08:27 +0800
-Subject: [PATCH] Leaves: Jade Protocol
+From 584bdcfd0cf32359b2f07a791b8158b3c4c0fa76 Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:22:30 +0800
+Subject: [PATCH 07/26] [PATCH] Leaves: Jade Protocol
 
+---
+ net/minecraft/server/network/ServerGamePacketListenerImpl.java  | 2 +-
+ net/minecraft/world/entity/animal/armadillo/Armadillo.java      | 2 +-
+ net/minecraft/world/entity/animal/frog/Tadpole.java             | 2 +-
+ net/minecraft/world/level/storage/loot/LootPool.java            | 2 +-
+ net/minecraft/world/level/storage/loot/LootTable.java           | 2 +-
+ .../world/level/storage/loot/entries/CompositeEntryBase.java    | 2 +-
+ .../level/storage/loot/entries/LootPoolEntryContainer.java      | 2 +-
+ .../world/level/storage/loot/entries/NestedLootTable.java       | 2 +-
+ .../storage/loot/predicates/CompositeLootItemCondition.java     | 2 +-
+ 9 files changed, 9 insertions(+), 9 deletions(-)
 
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index 822ab2a2ce0084f512d9738ccc644b4028b31aeb..d1c625d0231a749a5c42cd668d9822149144fe1f 100644
+index bd000bf..27b7bf0 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -3906,7 +3906,7 @@ public class ServerGamePacketListenerImpl
@@ -18,7 +29,7 @@ index 822ab2a2ce0084f512d9738ccc644b4028b31aeb..d1c625d0231a749a5c42cd668d982214
          this.markClientLoaded(false);
      }
 diff --git a/net/minecraft/world/entity/animal/armadillo/Armadillo.java b/net/minecraft/world/entity/animal/armadillo/Armadillo.java
-index c8c50683597a2314a3c0e72888d5d75dc73fb94a..3663aa490106b05772574ae7c4ac9d4d84574e79 100644
+index c8c5068..3663aa4 100644
 --- a/net/minecraft/world/entity/animal/armadillo/Armadillo.java
 +++ b/net/minecraft/world/entity/animal/armadillo/Armadillo.java
 @@ -75,7 +75,7 @@ public class Armadillo extends Animal {
@@ -31,7 +42,7 @@ index c8c50683597a2314a3c0e72888d5d75dc73fb94a..3663aa490106b05772574ae7c4ac9d4d
  
      public Armadillo(final EntityType<? extends Animal> type, final Level level) {
 diff --git a/net/minecraft/world/entity/animal/frog/Tadpole.java b/net/minecraft/world/entity/animal/frog/Tadpole.java
-index 296cae1d5f5a3a054949ee03e2a2552bfeae4682..97c49875269dd52c6a4692940b122f1d1f3fd2fb 100644
+index 296cae1..97c4987 100644
 --- a/net/minecraft/world/entity/animal/frog/Tadpole.java
 +++ b/net/minecraft/world/entity/animal/frog/Tadpole.java
 @@ -256,7 +256,7 @@ public class Tadpole extends AbstractFish {
@@ -44,7 +55,7 @@ index 296cae1d5f5a3a054949ee03e2a2552bfeae4682..97c49875269dd52c6a4692940b122f1d
      }
  
 diff --git a/net/minecraft/world/level/storage/loot/LootPool.java b/net/minecraft/world/level/storage/loot/LootPool.java
-index dde475b92375a484cb10a7de5a1256b0741ae5c6..c216b1e047a515a69a0974586a4cd0b536544c66 100644
+index dde475b..c216b1e 100644
 --- a/net/minecraft/world/level/storage/loot/LootPool.java
 +++ b/net/minecraft/world/level/storage/loot/LootPool.java
 @@ -37,7 +37,7 @@ public class LootPool implements Validatable {
@@ -57,7 +68,7 @@ index dde475b92375a484cb10a7de5a1256b0741ae5c6..c216b1e047a515a69a0974586a4cd0b5
      private final Predicate<LootContext> compositeCondition;
      private final List<LootItemFunction> functions;
 diff --git a/net/minecraft/world/level/storage/loot/LootTable.java b/net/minecraft/world/level/storage/loot/LootTable.java
-index 14fc07badbd14a5a4c8e8c7d237d08a4eb6a6f12..0aaf2240a0f79b5c4aaa9c22dca7b2f0953dac49 100644
+index 14fc07b..0aaf224 100644
 --- a/net/minecraft/world/level/storage/loot/LootTable.java
 +++ b/net/minecraft/world/level/storage/loot/LootTable.java
 @@ -49,7 +49,7 @@ public class LootTable implements Validatable {
@@ -70,7 +81,7 @@ index 14fc07badbd14a5a4c8e8c7d237d08a4eb6a6f12..0aaf2240a0f79b5c4aaa9c22dca7b2f0
      private final BiFunction<ItemStack, LootContext, ItemStack> compositeFunction;
      public org.bukkit.craftbukkit.CraftLootTable craftLootTable; // CraftBukkit
 diff --git a/net/minecraft/world/level/storage/loot/entries/CompositeEntryBase.java b/net/minecraft/world/level/storage/loot/entries/CompositeEntryBase.java
-index 53e4375a4af610e54309f2978e59985e6ada15f5..615b533caecef09d967c615ae39ef29c80784575 100644
+index 53e4375..615b533 100644
 --- a/net/minecraft/world/level/storage/loot/entries/CompositeEntryBase.java
 +++ b/net/minecraft/world/level/storage/loot/entries/CompositeEntryBase.java
 @@ -17,7 +17,7 @@ public abstract class CompositeEntryBase extends LootPoolEntryContainer {
@@ -83,7 +94,7 @@ index 53e4375a4af610e54309f2978e59985e6ada15f5..615b533caecef09d967c615ae39ef29c
  
      protected CompositeEntryBase(final List<LootPoolEntryContainer> children, final List<LootItemCondition> conditions) {
 diff --git a/net/minecraft/world/level/storage/loot/entries/LootPoolEntryContainer.java b/net/minecraft/world/level/storage/loot/entries/LootPoolEntryContainer.java
-index 83c514c213251dd5470627d0299b5858b850784d..d231f706388e6967d2e29f806a9f52e8f7f5ba61 100644
+index 83c514c..d231f70 100644
 --- a/net/minecraft/world/level/storage/loot/entries/LootPoolEntryContainer.java
 +++ b/net/minecraft/world/level/storage/loot/entries/LootPoolEntryContainer.java
 @@ -15,7 +15,7 @@ import net.minecraft.world.level.storage.loot.predicates.ConditionUserBuilder;
@@ -96,7 +107,7 @@ index 83c514c213251dd5470627d0299b5858b850784d..d231f706388e6967d2e29f806a9f52e8
  
      protected LootPoolEntryContainer(final List<LootItemCondition> conditions) {
 diff --git a/net/minecraft/world/level/storage/loot/entries/NestedLootTable.java b/net/minecraft/world/level/storage/loot/entries/NestedLootTable.java
-index 20520b7071f19af2882a797ee40019cddd76e378..11c4333ab28cffcfb97bcd289930b33c4baae993 100644
+index 20520b7..11c4333 100644
 --- a/net/minecraft/world/level/storage/loot/entries/NestedLootTable.java
 +++ b/net/minecraft/world/level/storage/loot/entries/NestedLootTable.java
 @@ -29,7 +29,7 @@ public class NestedLootTable extends LootPoolSingletonContainer {
@@ -109,7 +120,7 @@ index 20520b7071f19af2882a797ee40019cddd76e378..11c4333ab28cffcfb97bcd289930b33c
      private NestedLootTable(
          final Either<ResourceKey<LootTable>, LootTable> contents,
 diff --git a/net/minecraft/world/level/storage/loot/predicates/CompositeLootItemCondition.java b/net/minecraft/world/level/storage/loot/predicates/CompositeLootItemCondition.java
-index cb821605781050282fd0a28e3d096fa18de833b8..99624ca2e895884a5e92a965af2064803c0d3b14 100644
+index cb82160..99624ca 100644
 --- a/net/minecraft/world/level/storage/loot/predicates/CompositeLootItemCondition.java
 +++ b/net/minecraft/world/level/storage/loot/predicates/CompositeLootItemCondition.java
 @@ -12,7 +12,7 @@ import net.minecraft.world.level.storage.loot.Validatable;
@@ -121,3 +132,6 @@ index cb821605781050282fd0a28e3d096fa18de833b8..99624ca2e895884a5e92a965af206480
      private final Predicate<LootContext> composedPredicate;
  
      protected CompositeLootItemCondition(final List<LootItemCondition> terms, final Predicate<LootContext> composedPredicate) {
+-- 
+2.56.1.windows.1
+

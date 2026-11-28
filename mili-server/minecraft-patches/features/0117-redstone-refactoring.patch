@@ -1,11 +1,16 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Mili <mili@bm.fun>
-Date: Tue, 11 Aug 2026 22:04:18 +0800
-Subject: [PATCH] redstone refactoring
+From 6a9c5b1f23c6b9c47db1dcef4b2b0be9d600a745 Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:23:08 +0800
+Subject: [PATCH 22/26] [PATCH] redstone refactoring
 
+---
+ .../network/ServerGamePacketListenerImpl.java |  5 ++-
+ .../world/level/block/RedStoneWireBlock.java  | 42 ++++++++++++++-----
+ .../world/level/redstone/NeighborUpdater.java | 16 ++++++-
+ 3 files changed, 49 insertions(+), 14 deletions(-)
 
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index c794b993e0ebd5b98b90f5727e387d6353c02703..b41d4e94b39af29b0f064e4d8660f780caf400ee 100644
+index 81d78bf..295144e 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -1937,7 +1937,7 @@ public class ServerGamePacketListenerImpl
@@ -30,10 +35,10 @@ index c794b993e0ebd5b98b90f5727e387d6353c02703..b41d4e94b39af29b0f064e4d8660f780
  
      public void internalTeleport(Location dest) {
 diff --git a/net/minecraft/world/level/block/RedStoneWireBlock.java b/net/minecraft/world/level/block/RedStoneWireBlock.java
-index df9649ddb161f4c6553040bace8eddfe40212d30..6257554992c46a10b5ac9a7d45883e600231c99d 100644
+index 5076b91..30b1734 100644
 --- a/net/minecraft/world/level/block/RedStoneWireBlock.java
 +++ b/net/minecraft/world/level/block/RedStoneWireBlock.java
-@@ -286,14 +286,36 @@ public class RedStoneWireBlock extends Block {
+@@ -295,14 +295,36 @@ public class RedStoneWireBlock extends Block {
      }
      // Folia end - region threading
  
@@ -72,7 +77,7 @@ index df9649ddb161f4c6553040bace8eddfe40212d30..6257554992c46a10b5ac9a7d45883e60
              // since 24w33a the source pos is no longer given, but instead an Orientation parameter
              // when this is not null, it can be used to find the source pos, which the turbo uses
              // to find the direction of information flow
-@@ -368,8 +390,8 @@ public class RedStoneWireBlock extends Block {
+@@ -377,8 +399,8 @@ public class RedStoneWireBlock extends Block {
      protected void onPlace(final BlockState state, final Level level, final BlockPos pos, final BlockState oldState, final boolean movedByPiston) {
          if (!oldState.is(state.getBlock()) && !level.isClientSide()) {
              // Paper start - optimize redstone - replace call to updatePowerStrength
@@ -83,7 +88,7 @@ index df9649ddb161f4c6553040bace8eddfe40212d30..6257554992c46a10b5ac9a7d45883e60
                  level.getWireHandler().onWireAdded(pos, state); // Alternate Current
              } else {
                  this.updateSurroundingRedstone(level, pos, state, null, true); // Vanilla/Eigencraft
-@@ -394,8 +416,8 @@ public class RedStoneWireBlock extends Block {
+@@ -403,8 +425,8 @@ public class RedStoneWireBlock extends Block {
              }
  
              // Paper start - optimize redstone - replace call to updatePowerStrength
@@ -94,7 +99,7 @@ index df9649ddb161f4c6553040bace8eddfe40212d30..6257554992c46a10b5ac9a7d45883e60
                  level.getWireHandler().onWireRemoved(pos, state); // Alternate Current
              } else {
                  this.updateSurroundingRedstone(level, pos, state, null, false); // Vanilla/Eigencraft
-@@ -415,8 +437,8 @@ public class RedStoneWireBlock extends Block {
+@@ -424,8 +446,8 @@ public class RedStoneWireBlock extends Block {
              }
  
              // Paper start - optimize redstone - replace call to updatePowerStrength
@@ -105,7 +110,7 @@ index df9649ddb161f4c6553040bace8eddfe40212d30..6257554992c46a10b5ac9a7d45883e60
                  level.getWireHandler().onWireRemoved(pos, state); // Alternate Current
              } else {
                  this.updateSurroundingRedstone(level, pos, state, null, false); // Vanilla/Eigencraft
-@@ -448,8 +470,8 @@ public class RedStoneWireBlock extends Block {
+@@ -457,8 +479,8 @@ public class RedStoneWireBlock extends Block {
          if (!level.isClientSide()) {
              // Paper start - optimize redstone (Alternate Current)
              // Alternate Current handles breaking of redstone wires in the WireHandler.
@@ -117,7 +122,7 @@ index df9649ddb161f4c6553040bace8eddfe40212d30..6257554992c46a10b5ac9a7d45883e60
              } else
                  // Paper end - optimize redstone (Alternate Current)
 diff --git a/net/minecraft/world/level/redstone/NeighborUpdater.java b/net/minecraft/world/level/redstone/NeighborUpdater.java
-index 65299640a027ebfcae593338ee6f44c0014e61a5..76f9aa3f3ea95f557c1536ddb9407b4727f81cb0 100644
+index 6529964..76f9aa3 100644
 --- a/net/minecraft/world/level/redstone/NeighborUpdater.java
 +++ b/net/minecraft/world/level/redstone/NeighborUpdater.java
 @@ -17,6 +17,18 @@ import org.jspecify.annotations.Nullable;
@@ -157,3 +162,6 @@ index 65299640a027ebfcae593338ee6f44c0014e61a5..76f9aa3f3ea95f557c1536ddb9407b47
              return;
          }
          try {
+-- 
+2.56.1.windows.1
+

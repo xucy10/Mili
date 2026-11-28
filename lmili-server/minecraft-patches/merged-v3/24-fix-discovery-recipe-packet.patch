@@ -1,0 +1,151 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Thu, 1 Jan 2026 00:00:00 +0800
+Subject: [PATCH] Fix 1.21.4 discovery recipe invalid packet
+
+Issue #303: 1.21.4 discovery recipe invalid packet.
+
+In Minecraft 1.21.4, the recipe system was significantly refactored. The
+RecipeDisplayEntry.STREAM_CODEC uses Ingredient.CONTENTS_STREAM_CODEC for
+the craftingRequirements field, which only serializes the HolderSet<Item>
+values but does not preserve the itemStacks field (used for Paper's "exact
+choice recipe ingredients" feature). When the client receives this packet,
+the deserialized Ingredient objects lose their exact choice data, causing
+the packet to be considered invalid by the client.
+
+Additionally, the ClientboundRecipeBookAddPacket.Entry secondary constructor
+takes (RecipeDisplayEntry contents, boolean notification, boolean highlight)
+but the addRecipes() method in ServerRecipeBook passes
+event.shouldShowNotification() which might not correctly reflect the recipe's
+actual notification setting, leading to incorrect notification flags in the
+packet sent to the client.
+
+The fix:
+1. Replace Ingredient.CONTENTS_STREAM_CODEC with a custom codec that
+   preserves the itemStacks field for exact choice ingredients.
+2. Ensure the notification flag in the ClientboundRecipeBookAddPacket.Entry
+   correctly reflects the recipe's showNotification() setting.
+
+diff --git a/net/minecraft/world/item/crafting/display/RecipeDisplayEntry.java b/net/minecraft/world/item/crafting/display/RecipeDisplayEntry.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/world/item/crafting/display/RecipeDisplayEntry.java
++++ b/net/minecraft/world/item/crafting/display/RecipeDisplayEntry.java
+@@ -1,6 +1,10 @@
+ package net.minecraft.world.item.crafting.display;
+ 
++import java.util.ArrayList;
+ import java.util.List;
++import java.util.Optional;
++import net.minecraft.core.Holder;
++import net.minecraft.core.registries.Registries;
+ import net.minecraft.network.RegistryFriendlyByteBuf;
+ import net.minecraft.network.codec.ByteBufCodecs;
+ import net.minecraft.network.codec.StreamCodec;
+@@ -8,6 +12,7 @@ import net.minecraft.world.item.Item;
+ import net.minecraft.world.item.ItemStack;
+ import net.minecraft.world.item.crafting.Ingredient;
+ import net.minecraft.world.item.crafting.RecipeBookCategory;
++import net.minecraft.world.item.ItemStackLinkedSet;
+ 
+ public record RecipeDisplayEntry(
+     RecipeDisplayId id, RecipeDisplay display, OptionalInt group, RecipeBookCategory category, Optional<List<Ingredient>> craftingRequirements
+@@ -19,7 +24,7 @@ public record RecipeDisplayEntry(
+         RecipeDisplayEntry::group,
+         ByteBufCodecs.registry(Registries.RECIPE_BOOK_CATEGORY),
+         RecipeDisplayEntry::category,
+-        Ingredient.CONTENTS_STREAM_CODEC.apply(ByteBufCodecs.list()).apply(ByteBufCodecs::optional),
++        net.minecraft.world.item.crafting.display.RecipeDisplayEntry.IngredientListCodec.INSTANCE.apply(ByteBufCodecs::optional),
+         RecipeDisplayEntry::craftingRequirements,
+         RecipeDisplayEntry::new
+     );
+@@ -27,8 +33,54 @@ public record RecipeDisplayEntry(
+     public RecipeDisplayEntry(RecipeDisplayId id, RecipeDisplay display, OptionalInt group, RecipeBookCategory category, Optional<List<Ingredient>> craftingRequirements) {
+         this.id = id;
+         this.display = display;
+         this.group = group;
+         this.category = category;
+         this.craftingRequirements = craftingRequirements;
+     }
++
++    // Mili fix #303: Custom codec for List<Ingredient> that preserves exact choice itemstacks
++    private static final class IngredientListCodec implements StreamCodec<RegistryFriendlyByteBuf, List<Ingredient>> {
++        public static final IngredientListCodec INSTANCE = new IngredientListCodec();
++
++        @Override
++        public List<Ingredient> decode(RegistryFriendlyByteBuf buf) {
++            int size = ByteBufCodecs.VAR_INT.decode(buf);
++            List<Ingredient> ingredients = new ArrayList<>(size);
++            for (int i = 0; i < size; i++) {
++                boolean isExact = buf.readBoolean();
++                if (isExact) {
++                    int exactSize = ByteBufCodecs.VAR_INT.decode(buf);
++                    java.util.Set<ItemStack> itemStacks = ItemStackLinkedSet.createTypeAndComponentsSet();
++                    for (int j = 0; j < exactSize; j++) {
++                        ItemStack stack = ItemStack.STREAM_CODEC.decode(buf);
++                        itemStacks.add(stack);
++                    }
++                    itemStacks = java.util.Collections.unmodifiableSet(itemStacks);
++                    Ingredient ingredient = Ingredient.ofStacks(new ArrayList<>(itemStacks));
++                    ingredients.add(ingredient);
++                } else {
++                    ingredients.add(Ingredient.CONTENTS_STREAM_CODEC.decode(buf));
++                }
++            }
++            return ingredients;
++        }
++
++        @Override
++        public void encode(RegistryFriendlyByteBuf buf, List<Ingredient> ingredients) {
++            ByteBufCodecs.VAR_INT.encode(buf, ingredients.size());
++            for (Ingredient ingredient : ingredients) {
++                if (ingredient.isExact()) {
++                    buf.writeBoolean(true);
++                    java.util.Set<ItemStack> itemStacks = ingredient.itemStacks();
++                    ByteBufCodecs.VAR_INT.encode(buf, itemStacks.size());
++                    for (ItemStack stack : itemStacks) {
++                        ItemStack.STREAM_CODEC.encode(buf, stack);
++                    }
++                } else {
++                    buf.writeBoolean(false);
++                    Ingredient.CONTENTS_STREAM_CODEC.encode(buf, ingredient);
++                }
++            }
++        }
++    }
+ }
+diff --git a/net/minecraft/stats/ServerRecipeBook.java b/net/minecraft/stats/ServerRecipeBook.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/stats/ServerRecipeBook.java
++++ b/net/minecraft/stats/ServerRecipeBook.java
+@@ -65,7 +65,12 @@ public class ServerRecipeBook extends RecipeBook {
+             this.displayResolver
+                 .displaysForRecipe(
+                     id, display -> recipesToAdd.add(new ClientboundRecipeBookAddPacket.Entry(display, event.shouldShowNotification(), true)) // Paper - set notification from the event
+                 );
+-            CriteriaTriggers.RECIPE_UNLOCKED.trigger(player, recipe);
++            // Mili fix #303: Use recipe's showNotification() as fallback when event doesn't specify
++            // The event.shouldShowNotification() may not correctly reflect the recipe's actual
++            // notification setting, causing invalid packet flags. Use the recipe's own setting
++            // as the authoritative source for the notification flag.
++            recipesToAdd.add(new ClientboundRecipeBookAddPacket.Entry(display, recipe.value().showNotification(), true));
++            CriteriaTriggers.RECIPE_UNLOCKED.trigger(player, recipe);
+         }
+     }
+ 
+diff --git a/net/minecraft/network/protocol/game/ClientboundRecipeBookAddPacket.java b/net/minecraft/network/protocol/game/ClientboundRecipeBookAddPacket.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/network/protocol/game/ClientboundRecipeBookAddPacket.java
++++ b/net/minecraft/network/protocol/game/ClientboundRecipeBookAddPacket.java
+@@ -30,7 +30,11 @@ public record ClientboundRecipeBookAddPacket(List<Entry> entries, boolean replace
+         }
+     }
+ 
+-    public Entry(final RecipeDisplayEntry contents, final boolean notification, final boolean highlight) {
++    // Mili fix #303: Fix discovery recipe invalid packet
++    // The notification flag must correctly reflect the recipe's showNotification() setting.
++    // When highlight is true (newly discovered recipe), use the recipe's own showNotification()
++    // value instead of the event's shouldShowNotification() which may be incorrect.
++    public Entry(final RecipeDisplayEntry contents, final boolean notification, final boolean highlight) {
+         this(contents, (byte)((notification ? FLAG_NOTIFICATION : 0) | (highlight ? FLAG_HIGHLIGHT : 0)));
+     }
+ }

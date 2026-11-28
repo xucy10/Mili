@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Tue, 3 Nov 2026 20:00:00 +0800
+Subject: [PATCH] Fire PostEntityPortalEvent and EndPlatformCreateEvent
+
+Gap closure: both events were declared in lmili-api but had zero trigger
+points. PostEntityPortalEvent now fires in portalToAsync completion callback
+(paired with PreEntityPortalEvent at entry). EndPlatformCreateEvent fires in
+EndPlatformFeature.createEndPlatform covering all platform creation paths
+(entity portal + gateway), cancellable, world-gen path excluded per SPIGOT-7746.
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 78831b48..83d48963 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -5043,6 +5043,12 @@ public abstract class Entity
+                         tpComplete.accept(teleported);
+                     }
+                     // Kaiiju end
++                    // Lmili start - Add missing teleportation events (PostEntityPortalEvent)
++                    // 缺口接入：PostEntityPortalEvent 此前只有定义（lmili-api）没有触发点
++                    // （全仓 0 引用）。在 portal 流程完成回调处触发，与入口处的
++                    // PreEntityPortalEvent（portalToAsync 开头）配对，插件可做传送后处理。
++                    new fun.bm.mili.lmili.api.entity.PostEntityPortalEvent(teleported.getBukkitEntity()).callEvent();
++                    // Lmili end
+                 }
+             );
+         });
+diff --git a/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java b/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
+index 07f5c4e9..2045aef0 100644
+--- a/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
+@@ -79,6 +79,21 @@ public class EndPlatformFeature extends Feature<NoneFeatureConfiguration> {
+             if (portalEvent.isCancelled()) return;
+         }
+ 
++        // Lmili start - fire EndPlatformCreateEvent (缺口接入：事件已定义但从未触发)
++        // 与下方被 Folia 禁用的 CraftBukkit PortalCreateEvent 语义一致（SPIGOT-7746：
++        // world generation 路径 entity == null 且异步，不触发事件）；取消则跳过整个平台放置。
++        // 触发点收敛在 createEndPlatform 内 —— 覆盖实体传送门（portalToAsync tpComplete）
++        // 与折跃门（TheEndGatewayBlockEntity）全部平台生成路径。
++        if (entity != null) {
++            final fun.bm.mili.lmili.api.portal.EndPlatformCreateEvent endPlatformCreateEvent =
++                    new fun.bm.mili.lmili.api.portal.EndPlatformCreateEvent();
++            newLevel.getLevel().getCraftServer().getPluginManager().callEvent(endPlatformCreateEvent);
++            if (endPlatformCreateEvent.isCancelled()) {
++                return;
++            }
++        }
++        // Lmili end
++
+         if (flag21 || !fun.bm.mili.config.modules.function.TripwireBehaviorConfig.enabled) {
+             if (dropResources) {
+                 blockList.placeBlocks(state -> newLevel.destroyBlock(state.getPosition(), true, null));

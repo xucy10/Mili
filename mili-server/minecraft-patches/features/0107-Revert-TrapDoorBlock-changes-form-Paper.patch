@@ -1,11 +1,14 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: xucy10 <someonm20141923@outlook.com>
-Date: Tue, 11 Aug 2026 21:11:35 +0800
-Subject: [PATCH] Revert-TrapDoorBlock-changes-form-Paper
+From b8a036d44f5969abaaa3f393de94576add3c9671 Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:22:40 +0800
+Subject: [PATCH 16/26] [PATCH] Revert-TrapDoorBlock-changes-form-Paper
 
+---
+ .../world/level/block/TrapDoorBlock.java      | 26 +------------------
+ 1 file changed, 1 insertion(+), 25 deletions(-)
 
 diff --git a/net/minecraft/world/level/block/TrapDoorBlock.java b/net/minecraft/world/level/block/TrapDoorBlock.java
-index 614f70a520d13f6fe422ac7e42808c813fb3506d..eb36bea7d3dd593539cdbc6938f1fe29df58dadf 100644
+index 614f70a..eb36bea 100644
 --- a/net/minecraft/world/level/block/TrapDoorBlock.java
 +++ b/net/minecraft/world/level/block/TrapDoorBlock.java
 @@ -129,31 +129,7 @@ public class TrapDoorBlock extends HorizontalDirectionalBlock implements SimpleW
@@ -41,3 +44,6 @@ index 614f70a520d13f6fe422ac7e42808c813fb3506d..eb36bea7d3dd593539cdbc6938f1fe29
                      state = state.setValue(OPEN, signal);
                      this.playSound(null, level, pos, signal);
                  }
+-- 
+2.56.1.windows.1
+

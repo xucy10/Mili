@@ -1,11 +1,22 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Bacteriawa <A3167717663@hotmail.com>
-Date: Tue, 11 Aug 2026 21:10:14 +0800
-Subject: [PATCH] Leaves: Catch update suppression crash
+From df67411a5e6d4bccd6431b1dc71ad4246a819414 Mon Sep 17 00:00:00 2001
+From: t <t@t>
+Date: Sat, 28 Nov 2026 12:22:36 +0800
+Subject: [PATCH 12/26] [PATCH] Leaves: Catch update suppression crash
 
+---
+ net/minecraft/network/PacketProcessor.java    | 16 ++++++++++++
+ net/minecraft/server/MinecraftServer.java     | 25 ++++++++++++++++---
+ net/minecraft/server/level/ServerLevel.java   | 13 +++++++++-
+ net/minecraft/server/level/ServerPlayer.java  |  6 +++++
+ net/minecraft/world/entity/Entity.java        | 14 +++++++++--
+ .../world/level/block/ShulkerBoxBlock.java    | 11 +++++++-
+ .../world/level/block/state/StateHolder.java  | 11 +++++++-
+ .../world/level/chunk/LevelChunk.java         |  7 ++++++
+ .../world/level/redstone/NeighborUpdater.java | 15 +++++++++++
+ 9 files changed, 110 insertions(+), 8 deletions(-)
 
 diff --git a/net/minecraft/network/PacketProcessor.java b/net/minecraft/network/PacketProcessor.java
-index 10fa576838c726d026df078eef6c693d14c2cbda..03c4fab3f9be4f69d8c418e6fdd88211cb1b6ff7 100644
+index 10fa576..03c4fab 100644
 --- a/net/minecraft/network/PacketProcessor.java
 +++ b/net/minecraft/network/PacketProcessor.java
 @@ -105,7 +105,23 @@ public class PacketProcessor implements AutoCloseable {
@@ -33,10 +44,10 @@ index 10fa576838c726d026df078eef6c693d14c2cbda..03c4fab3f9be4f69d8c418e6fdd88211
                          throw PacketUtils.makeReportedException(e, this.packet, this.listener);
                      }
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index f7cdd9fee203ba671a7cf2aa54f394353b7b14fc..377c5c5d51f23c9b20660fa2c5194a74ddac45b3 100644
+index eab289b..b0489dc 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -1995,11 +1995,30 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -2033,11 +2033,30 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
              try {
                  foliaProfiler.startTimer(level.tickTimerId); try { // Folia - profiler
                  level.tick(haveTime, region); // Folia - region threading
@@ -71,10 +82,10 @@ index f7cdd9fee203ba671a7cf2aa54f394353b7b14fc..377c5c5d51f23c9b20660fa2c5194a74
  
              profiler.pop();
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 6129a2ff0e32b8c5c6901e8340573c03551c9fef..b2bea0d22ad49099583e1a1231f4edabfcdc2fc8 100644
+index 5946e7b..746cf9a 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -946,7 +946,18 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -979,7 +979,18 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                                      // Kaiiju end
  
                                      profiler.push("tick");
@@ -95,7 +106,7 @@ index 6129a2ff0e32b8c5c6901e8340573c03551c9fef..b2bea0d22ad49099583e1a1231f4edab
                                  }
                              }
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index df1dd758eedfd0998b3caab89e6fe92f6968bee5..39e1b726c882cb33ccc11ea3fafee2bee92e2cd4 100644
+index a2b24a2..ab6ccbe 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -1109,6 +1109,12 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -112,10 +123,10 @@ index df1dd758eedfd0998b3caab89e6fe92f6968bee5..39e1b726c882cb33ccc11ea3fafee2be
              CrashReport report = CrashReport.forThrowable(t, "Ticking player");
              CrashReportCategory category = report.addCategory("Player being ticked");
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 484d1460e6d6530ef32b2fbbd52263eada7c817f..b2a9a92815d27e93fb7b183cdc00e261ea9a2af9 100644
+index ecbf976..5d35173 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -1520,8 +1520,18 @@ public abstract class Entity
+@@ -1534,8 +1534,18 @@ public abstract class Entity
              }
  
              if (shouldVibrate) {
@@ -137,7 +148,7 @@ index 484d1460e6d6530ef32b2fbbd52263eada7c817f..b2a9a92815d27e93fb7b183cdc00e261
              return true;
          } else {
 diff --git a/net/minecraft/world/level/block/ShulkerBoxBlock.java b/net/minecraft/world/level/block/ShulkerBoxBlock.java
-index ccc3a380f892d1238952a224c7cbb15938cbfd92..f347e27ac957c1cdcaaf29f61fdc2ca4bdc36dbb 100644
+index ccc3a38..f347e27 100644
 --- a/net/minecraft/world/level/block/ShulkerBoxBlock.java
 +++ b/net/minecraft/world/level/block/ShulkerBoxBlock.java
 @@ -183,7 +183,16 @@ public class ShulkerBoxBlock extends BaseEntityBlock {
@@ -159,7 +170,7 @@ index ccc3a380f892d1238952a224c7cbb15938cbfd92..f347e27ac957c1cdcaaf29f61fdc2ca4
  
      public @Nullable DyeColor getColor() {
 diff --git a/net/minecraft/world/level/block/state/StateHolder.java b/net/minecraft/world/level/block/state/StateHolder.java
-index 47a4aa4a45978dfec52ea995d197022f4fe32808..2a5a32ea8757ef9d03d5a9a9cb68be63a31e789a 100644
+index 47a4aa4..2a5a32e 100644
 --- a/net/minecraft/world/level/block/state/StateHolder.java
 +++ b/net/minecraft/world/level/block/state/StateHolder.java
 @@ -117,7 +117,16 @@ public abstract class StateHolder<O, S> implements ca.spottedleaf.moonrise.patch
@@ -181,10 +192,10 @@ index 47a4aa4a45978dfec52ea995d197022f4fe32808..2a5a32ea8757ef9d03d5a9a9cb68be63
      }
  
 diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
-index 1146728b922ae7381e56923502d9a868a727be17..7c4a5799a8b706661b14303373b0da746fc545cf 100644
+index cb4cee9..d4dd423 100644
 --- a/net/minecraft/world/level/chunk/LevelChunk.java
 +++ b/net/minecraft/world/level/chunk/LevelChunk.java
-@@ -386,6 +386,8 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+@@ -390,6 +390,8 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
          }
  
          Block newBlock = state.getBlock();
@@ -193,7 +204,7 @@ index 1146728b922ae7381e56923502d9a868a727be17..7c4a5799a8b706661b14303373b0da74
          this.heightmaps.get(Heightmap.Types.MOTION_BLOCKING).update(localX, y, localZ, state);
          this.heightmaps.get(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES).update(localX, y, localZ, state);
          this.heightmaps.get(Heightmap.Types.OCEAN_FLOOR).update(localX, y, localZ, state);
-@@ -454,6 +456,11 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+@@ -458,6 +460,11 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
  
          this.markUnsaved();
          return oldState;
@@ -206,7 +217,7 @@ index 1146728b922ae7381e56923502d9a868a727be17..7c4a5799a8b706661b14303373b0da74
  
      @Deprecated
 diff --git a/net/minecraft/world/level/redstone/NeighborUpdater.java b/net/minecraft/world/level/redstone/NeighborUpdater.java
-index 44dbe6f83c8593c213132feabc7fe27615cb0049..90145a3ea384b568897ee665b80b24cccba1b6c5 100644
+index 44dbe6f..90145a3 100644
 --- a/net/minecraft/world/level/redstone/NeighborUpdater.java
 +++ b/net/minecraft/world/level/redstone/NeighborUpdater.java
 @@ -87,9 +87,24 @@ public interface NeighborUpdater {
@@ -234,3 +245,6 @@ index 44dbe6f83c8593c213132feabc7fe27615cb0049..90145a3ea384b568897ee665b80b24cc
              CrashReport report = CrashReport.forThrowable(t, "Exception while updating neighbours");
              CrashReportCategory category = report.addCategory("Block being updated");
              category.setDetail(
+-- 
+2.56.1.windows.1
+

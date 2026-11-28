@@ -1,19 +1,19 @@
 # Ignore Gradle project-specific cache directory
 .gradle
 
+# Ignore local configuration files (contains sensitive/local-only settings)
+local.properties
+
 # Ignore Gradle build output directory
 build
 /run
 **/bin/
 *.class
-/lophine-server/build.gradle.kts
-/lophine-api/build.gradle.kts
-/lophine-server/src/minecraft
-/mili-server/src/minecraft
+/lmili-server/build.gradle.kts
 /paper-server
+/folia-server
 /paper-api
 /paper-api-generator
-/lophine-src
 
 .idea/
 .vscode/
@@ -22,4 +22,6 @@ mili-rust/src/rust/target
 
 # Paperweight auto-clones Minecraft resources/data into these dirs during build
 # They contain their own .git repos which get mistaken for submodules
-mili-server/src/minecraft/resources
+AGENTS.md
+.mcp.json
+.workbuddy

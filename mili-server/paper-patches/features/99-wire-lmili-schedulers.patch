@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mili Dev <dev@localhost>
+Date: Sat, 28 Nov 2026 14:00:00 +0800
+Subject: [PATCH] 99-wire-lmili-schedulers
+
+---
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+index 3fac32b42..4160e16dc 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -306,9 +306,13 @@ public final class CraftServer implements Server {
+     private final ServerConfiguration serverConfig = new PaperServerConfiguration();
+ 
+     // Paper start - Folia region threading API
+-    private final io.papermc.paper.threadedregions.scheduler.FoliaRegionScheduler regionizedScheduler = new io.papermc.paper.threadedregions.scheduler.FoliaRegionScheduler(); // Folia - region threading
+-    private final io.papermc.paper.threadedregions.scheduler.FoliaAsyncScheduler asyncScheduler = new io.papermc.paper.threadedregions.scheduler.FoliaAsyncScheduler();
+-    private final io.papermc.paper.threadedregions.scheduler.FoliaGlobalRegionScheduler globalRegionScheduler = new io.papermc.paper.threadedregions.scheduler.FoliaGlobalRegionScheduler();
++    // Mili start - fix: 接线 LMili 自有调度壳（经 UnifiedSchedulerAPI / PluginSchedulerBridge
++    // 接入权威 MiliScheduler、owner 准入与配额），替换上游 Folia 实现。
++    // 回退方法：恢复这三个字段为 Folia* 即可（可逆）。
++    private final io.papermc.paper.threadedregions.scheduler.LMiliRegionScheduler regionizedScheduler = io.papermc.paper.threadedregions.scheduler.LMiliRegionScheduler.getInstance(); // Mili - wired
++    private final io.papermc.paper.threadedregions.scheduler.LMiliAsyncScheduler asyncScheduler = io.papermc.paper.threadedregions.scheduler.LMiliAsyncScheduler.getInstance(); // Mili - wired
++    private final io.papermc.paper.threadedregions.scheduler.LMiliGlobalRegionScheduler globalRegionScheduler = io.papermc.paper.threadedregions.scheduler.LMiliGlobalRegionScheduler.getInstance(); // Mili - wired
++    // Mili end
+ 
+     @Override
+     public final io.papermc.paper.threadedregions.scheduler.RegionScheduler getRegionScheduler() {
+@@ -321,7 +325,7 @@ public final class CraftServer implements Server {
+     }
+ 
+     @Override
+-    public final io.papermc.paper.threadedregions.scheduler.FoliaGlobalRegionScheduler getGlobalRegionScheduler() {
++    public final io.papermc.paper.threadedregions.scheduler.LMiliGlobalRegionScheduler getGlobalRegionScheduler() {
+         return this.globalRegionScheduler;
+     }
+ 

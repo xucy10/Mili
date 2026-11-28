@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Thu, 4 Sep 2025 15:00:00 +0800
+Subject: [PATCH] Fix CraftPlayer.onEntityRemove thread safety in ServerLevel
+
+Issue #406: CraftPlayer.onEntityRemove is not thread safe, crashing server.
+
+In Folia's region threading model, when a non-player entity is removed from
+the world, ServerLevel.entityRemove() iterates all online players and calls
+player.getBukkitEntity().onEntityRemove(entity) directly from the entity's
+removal thread. However, CraftPlayer.onEntityRemove modifies
+invertedVisibilityEntities which is a non-thread-safe HashMap. When the
+entity's removal thread differs from a player's region thread, concurrent
+modification of the HashMap occurs, causing server crashes with
+ConcurrentModificationException or infinite loops.
+
+This patch fixes the issue by scheduling the onEntityRemove call on each
+player's own region thread via taskScheduler, matching the existing fix
+already applied in PlayerList.remove().
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -3471,10 +3471,18 @@ public class ServerLevel extends Level implements WorldGenLevel {
+             ServerLevel.this.debugSynchronizers.dropEntity(entity);
+             // CraftBukkit start
+             entity.valid = false;
+-            // Folia - region threading - TODO THIS SHIT
++            // Mili fix - #406: schedule onEntityRemove on each player's region thread
++            // to avoid concurrent modification of invertedVisibilityEntities
++            // (non-thread-safe HashMap) when the removal thread differs from
++            // the player's own region thread.
+             if (!(entity instanceof ServerPlayer) && entity.getRemovalReason() != net.minecraft.world.entity.Entity.RemovalReason.CHANGED_DIMENSION) {
+-                for (ServerPlayer player : ServerLevel.this.server.getPlayerList().getPlayers()) { // Paper - call onEntityRemove for all online players
+-                    player.getBukkitEntity().onEntityRemove(entity);
++                for (ServerPlayer player : ServerLevel.this.server.getPlayerList().getPlayers()) {
++                    final ServerPlayer targetPlayer = player;
++                    final net.minecraft.world.entity.Entity removedEntity = entity;
++                    targetPlayer.getBukkitEntity().taskScheduler.schedule(
++                        (Entity p) -> targetPlayer.getBukkitEntity().onEntityRemove(removedEntity),
++                        null, 1L
++                    );
+                 }
+             }
+             // CraftBukkit end

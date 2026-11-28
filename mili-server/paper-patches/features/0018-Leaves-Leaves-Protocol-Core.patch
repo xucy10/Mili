@@ -1,29 +1,32 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Helvetica Volubi <suisuroru@blue-millennium.fun>
-Date: Sun, 3 Aug 2025 15:57:08 +0800
-Subject: [PATCH] Leaves: Leaves Protocol Core
+From 87966036bd507b00007329fc38989bed3f2be6b5 Mon Sep 17 00:00:00 2001
+From: Mili Dev <dev@localhost>
+Date: Sat, 28 Nov 2026 13:34:01 +0800
+Subject: [PATCH 2/7] 0018-Leaves-Leaves-Protocol-Core
 
-Co-authored by: violetc <58360096+s-yh-china@users.noreply.github.com>
-As a part of : Leaves (https://github.com/LeavesMC/Leaves/blob/ea91106ae57fc4cc14e2e0225009cf9919072f7f/leaves-server/paper-patches/features/0004-Leaves-Protocol-Core.patch)
-Licensed under: GPL-3.0 (https://www.gnu.org/licenses/gpl-3.0.html)
+---
+ src/main/java/org/bukkit/craftbukkit/CraftServer.java | 2 ++
+ 1 file changed, 2 insertions(+)
 
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 7e522b269e3d59953f68672a46b1c2dd1cbc4580..8f870826fd774a8b1dceb6e5c441e8c6e0ea1490 100644
+index 3fac32b42..6cee64e01 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -479,6 +479,7 @@ public final class CraftServer implements Server {
          this.potionBrewer = new io.papermc.paper.potion.PaperPotionBrewer(console); // Paper - custom potion mixes
          datapackManager = new io.papermc.paper.datapack.PaperDatapackManager(console.getPackRepository()); // Paper
-         if (false) this.spark = new io.papermc.paper.SparksFly(this); // Paper - spark // Luminol - Force disable builtin spark
+         this.spark = new io.papermc.paper.SparksFly(this); // Paper - spark
 +        org.leavesmc.leaves.protocol.core.LeavesProtocolManager.init(); // Leaves - protocol
      }
  
      public boolean getCommandBlockOverride(String command) {
 @@ -1052,6 +1053,7 @@ public final class CraftServer implements Server {
-         if (false) this.spark.registerCommandBeforePlugins(this); // Paper - spark // Luminol - Force disable builtin spark
+         this.spark.registerCommandBeforePlugins(this); // Paper - spark
          this.overrideAllCommandBlockCommands = this.commandsConfiguration.getStringList("command-block-overrides").contains("*");
          this.ignoreVanillaPermissions = this.commandsConfiguration.getBoolean("ignore-vanilla-permissions");
 +        org.leavesmc.leaves.protocol.core.LeavesProtocolManager.handleServerReload(); // Leaves - protocol
  
          int pollCount = 0;
  
+-- 
+2.56.1.windows.1
+

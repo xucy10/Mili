@@ -1,11 +1,15 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Mili CI <xucy@Mili.com>
-Date: Mon, 10 Aug 2026 23:22:54 +0800
-Subject: [PATCH] Leaves: Bytebuf API
+From 230db80c7ebc24a55fa847332c0878ba2889ad03 Mon Sep 17 00:00:00 2001
+From: Mili Dev <dev@localhost>
+Date: Sat, 28 Nov 2026 13:34:05 +0800
+Subject: [PATCH 6/7] 0023-Leaves-Bytebuf-API
 
+---
+ .../java/org/bukkit/craftbukkit/CraftServer.java     |  9 +++++++++
+ .../org/bukkit/craftbukkit/entity/CraftPlayer.java   | 12 ++++++++++++
+ 2 files changed, 21 insertions(+)
 
 diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 9da3c85b48c1c74ecb06134f6c9b409f4b6bacbc..9cd7da734c2f308047dd500985dcbf3778d38f12 100644
+index c727d64f4..4187901a7 100644
 --- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -416,6 +416,8 @@ public final class CraftServer implements Server {
@@ -17,7 +21,7 @@ index 9da3c85b48c1c74ecb06134f6c9b409f4b6bacbc..9cd7da734c2f308047dd500985dcbf37
          if (!Main.useConsole) {
              this.getLogger().info("Console input is disabled due to --noconsole command argument");
          }
-@@ -3119,4 +3121,11 @@ public final class CraftServer implements Server {
+@@ -3115,4 +3117,11 @@ public final class CraftServer implements Server {
          return photographerManager;
      }
      // Leaves end - replay mod api
@@ -30,14 +34,12 @@ index 9da3c85b48c1c74ecb06134f6c9b409f4b6bacbc..9cd7da734c2f308047dd500985dcbf37
 +    // Leaves end - Bytebuf API
  }
 diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-index c4ea667ea68cda84baa844eec58e9991fcd80472..112a70be39cb8e990f4e44fdf86195863e1d7495 100644
+index d88a46dda..d28e91691 100644
 --- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-@@ -3453,4 +3453,16 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
-         return this.getHandle().getNearbyChunkHot();
+@@ -3421,3 +3421,14 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
+         this.getHandle().updatePlayerPose();
      }
-     // KioCG end
-+
 +    // Leaves start - Bytebuf API
 +    @Override
 +    public void send(org.leavesmc.leaves.bytebuf.PacketType packetType, org.leavesmc.leaves.bytebuf.Bytebuf bytebuf) {
@@ -50,3 +52,6 @@ index c4ea667ea68cda84baa844eec58e9991fcd80472..112a70be39cb8e990f4e44fdf8619586
 +    }
 +    // Leaves end - Bytebuf API
  }
+-- 
+2.56.1.windows.1
+
