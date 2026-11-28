@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Mili 文档 — 基于 Folia 的高性能 Minecraft 服务端核心</title>
-<meta name="description" content="Mili（LMili）是基于 Paper → Folia fork 链的 Minecraft 26.2 服务端核心：更纯粹的区域多线程体验，更多 API，更稳定。" />
+<title>Mili 文档 — 生电与技术服的高性能 Minecraft 服务端核心</title>
+<meta name="description" content="Mili（米粒）是基于 Paper → Folia → LMili 继承链的 Minecraft 26.2 服务端核心：区域多线程调度基座之上，叠加 Bot/假人系统、Carpet 协议兼容、Rust 原生加速与生电向红石特性。" />
 <link rel="icon" type="image/png" href="assets/mili-logo.png" />
 <link rel="stylesheet" href="assets/styles.css" />
 </head>
@@ -35,11 +35,11 @@
   <div class="hero-grid"></div>
   <div class="hero-inner">
     <img class="hero-logo reveal" src="assets/mili-logo.png" alt="Mili Logo" />
-    <p class="hero-eyebrow reveal" data-delay="80ms">Minecraft 26.2 · 服务端核心</p>
-    <h1 class="hero-title reveal" data-delay="160ms">Mili <span class="hero-title-sub">/ LMili · 米粒</span></h1>
+    <p class="hero-eyebrow reveal" data-delay="80ms">Minecraft 26.2 · 生电 / 技术服服务端核心</p>
+    <h1 class="hero-title reveal" data-delay="160ms">Mili <span class="hero-title-sub">· 米粒</span></h1>
     <p class="hero-tagline reveal" data-delay="240ms">
-      基于 <strong>Paper → Folia</strong> fork 链的高性能 Minecraft 服务端核心：<br class="br-pc" />
-      更纯粹的区域多线程体验，更多 API，更稳定。
+      构建在 <strong>LMili</strong> 区域多线程调度基座之上的高性能服务端核心：<br class="br-pc" />
+      更强调度、更稳运行时，并完整支持假人、Carpet 协议与生电玩法。
     </p>
     <div class="hero-badges reveal" data-delay="320ms">
       <span class="badge">Minecraft 26.2</span>
@@ -61,15 +61,15 @@
   <div class="section-head reveal">
     <span class="section-index">01</span>
     <h2>项目定位</h2>
-    <p class="section-lead">一个「纯粹的 Folia」：不动生电机制、不改客户端协议，只在区域多线程调度模型之上做稳定性、正确性与通用性能的增强。</p>
+    <p class="section-lead">Mili 面向生电与技术服：既是一台打磨过的区域多线程调度机器，也完整保留了原版红石 / 更新抑制语义与 Carpet 系生态。</p>
   </div>
 
   <div class="prose reveal">
     <p>
-      Mili（LMili，米粒）是一条 <strong>Minecraft → Paper → Folia → LMili</strong> 继承链的末端。
-      它<strong>不引入</strong>生电 / 红石机制修改与客户端协议魔改，而是专注于三件事：
-      <strong>更多 API</strong>、<strong>稳定性与 bug 修复</strong>、<strong>通用性能优化</strong>。
-      上游 Folia commit 为 <code>57f643f</code>，服务端产物为可直接运行的 Paperclip JAR。
+      Mili 位于 <strong>Minecraft → Paper → Folia → LMili</strong> 继承链的末端。
+      其中 <strong>LMili 是基座</strong>：统一调度器、共享 worker 池、并行模拟运行时、稳定性修复与配置系统都在这一层；
+      <strong>Mili 是本仓库的产品</strong>：在基座之上叠加 <code>mili-api</code>（Bot / 假人、字节缓冲、事件）与 <code>mili-rust</code>（Rust 原生加速）两个独有模块，
+      并把 Carpet / Carpet 系模组的规则与协议、生电向红石实验特性、更新抑制与崩溃修复补丁接进服务端。
     </p>
   </div>
 
@@ -89,9 +89,14 @@
       <span class="fork-role">区域多线程调度</span>
     </div>
     <div class="fork-link"></div>
-    <div class="fork-node fork-node-accent">
+    <div class="fork-node">
       <span class="fork-name">LMili</span>
-      <span class="fork-role">本项目</span>
+      <span class="fork-role">调度基座 · 稳定性 · API</span>
+    </div>
+    <div class="fork-link"></div>
+    <div class="fork-node fork-node-accent">
+      <span class="fork-name">Mili</span>
+      <span class="fork-role">本产品 · 生电 / 技术服核心</span>
     </div>
   </div>
 
@@ -99,12 +104,12 @@
     <article class="card mode-card reveal">
       <div class="mode-card-head">
         <span class="mode-tag">serial</span>
-        <h3>更省线程的 Folia</h3>
+        <h3>时序优先模式</h3>
       </div>
-      <p>region 内所有 chunk 严格串行，tick 语义与 Folia 原版一致，同时保留共享 worker 池 / 工作窃取 / 虚拟线程的调度收益。</p>
+      <p>region 内所有 chunk 严格串行，tick 语义与 Folia 原版一致，同时保留共享 worker 池 / 工作窃取 / 虚拟线程的调度收益。红石信号跨 chunk 传播严格遵循原版时序。</p>
       <div class="mode-fit">
         <span class="fit-label">适合</span>
-        <span>红石 / 技术服</span>
+        <span>生电 / 红石服</span>
         <span>插件重度依赖时序</span>
       </div>
       <code class="mode-key">experiment.region_tick_pool.chunk-parallel-mode = "serial"</code>
@@ -112,9 +117,9 @@
     <article class="card mode-card mode-card-accent reveal" data-delay="120ms">
       <div class="mode-card-head">
         <span class="mode-tag mode-tag-accent">parallel · 默认</span>
-        <h3>region 内 chunk 并行 tick</h3>
+        <h3>吞吐优先模式</h3>
       </div>
-      <p>region 内 chunk 切片并行执行，吞吐优先，面向高密度主世界的大型生存服。跨 chunk 时序与 Folia 原版不再严格一致。</p>
+      <p>region 内 chunk 切片并行执行，吞吐优先，面向高密度主世界的大型生存服。跨 chunk 时序与 Folia 原版不再严格一致，依赖精确跨 chunk 时序的机器请改用 serial。</p>
       <div class="mode-fit">
         <span class="fit-label">适合</span>
         <span>大型生存服</span>
@@ -125,18 +130,18 @@
   </div>
 
   <div class="card reveal" data-delay="150ms">
-    <h3 class="card-title">命名体系</h3>
+    <h3 class="card-title">命名与产物体系</h3>
     <div class="table-wrap">
       <table class="spec-table">
         <thead><tr><th>层面</th><th>名称</th><th>说明</th></tr></thead>
         <tbody>
-          <tr><td>品牌 / 产品名</td><td><code>Mili</code></td><td>用户面对的产品简称</td></tr>
-          <tr><td>GitHub 仓库</td><td><code>xucy10/Mili</code></td><td>代码托管地址</td></tr>
-          <tr><td>服务端核心 JAR</td><td><code>lmili-26.2-paperclip.jar</code></td><td>可运行的服务端产物</td></tr>
-          <tr><td>Maven 发布坐标</td><td><code>io.github.xucy10:lmili-api:26.2-R0.1</code></td><td>插件开发引用坐标</td></tr>
-          <tr><td>公共 API 包</td><td><code>fun.bm.mili.api</code></td><td>插件开发 import 的包名</td></tr>
-          <tr><td>内部实现包</td><td><code>fun.bm.mili.lmili.*</code></td><td>调度器、配置等核心实现</td></tr>
-          <tr><td>配置文件</td><td><code>lmili_config.toml</code></td><td>服务端主配置</td></tr>
+          <tr><td>产品名</td><td><code>Mili</code>（米粒）</td><td>用户面对的服务端核心；仓库 <code>xucy10/Mili</code></td></tr>
+          <tr><td>基座</td><td><code>LMili</code></td><td>调度 / 稳定性 / 配置基座，对应 <code>lmili-api</code>、<code>lmili-server</code> 模块</td></tr>
+          <tr><td>Mili 独有模块</td><td><code>mili-api</code> · <code>mili-rust</code></td><td>Bot / 假人 API 与 Rust 原生加速，叠加在基座之上</td></tr>
+          <tr><td>服务端产物</td><td><code>lmili-26.2-paperclip.jar</code></td><td>由 <code>:lmili-server:createPaperclipJar</code> 产出，可直接运行</td></tr>
+          <tr><td>公共 API 包</td><td><code>fun.bm.mili.api</code></td><td>LMili 侧调度 / 身份 / 观测 API</td></tr>
+          <tr><td>Mili 特色 API 包</td><td><code>org.leavesmc.leaves</code></td><td>Bot / 假人、bytebuf、数据包与玩家事件、摄影师、Replay</td></tr>
+          <tr><td>配置文件</td><td><code>lmili_config.toml</code> + <code>carpet/</code> 目录</td><td>基座主配置 + Carpet 兼容配置</td></tr>
         </tbody>
       </table>
     </div>
@@ -148,12 +153,12 @@
   <div class="section-head reveal">
     <span class="section-index">02</span>
     <h2>核心设计</h2>
-    <p class="section-lead">一切调度收敛于唯一权威调度器；region 内并行由受隔离的切片运行时承载；稳定性建立在真实信号驱动的观测面之上。</p>
+    <p class="section-lead">基座侧：一切调度收敛于唯一权威调度器，region 内并行由受隔离的切片运行时承载。Mili 侧：在此之上生长出假人系统、Carpet 兼容层、Rust 加速与生电特性。</p>
   </div>
 
   <!-- 单一权威调度器 -->
   <div class="subsection">
-    <h3 class="sub-title reveal"><span class="sub-dot"></span>单一权威调度器 MiliScheduler</h3>
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>基座 · 单一权威调度器 MiliScheduler</h3>
     <p class="prose reveal">
       Folia 区域 tick 入口、DAG 节点路由、插件任务（<code>Mili.scheduler()</code> / Bukkit schedulers）、跨 region 转发，
       全部走同一条链：唯一实现 <code>MiliSchedulerImpl</code>，唯一持有者 <code>MiliSchedulerHolder</code>。
@@ -197,7 +202,7 @@
 
   <!-- RegionTickPool -->
   <div class="subsection">
-    <h3 class="sub-title reveal"><span class="sub-dot"></span>RegionTickPool — 共享 worker 池替代「每区域独占一线程」</h3>
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>基座 · RegionTickPool — 共享 worker 池替代「每区域独占一线程」</h3>
     <p class="prose reveal">
       完全移除 Folia 原有的 EDF 调度器，改用共享 worker 池 + 工作窃取。region 内并行模式由
       <code>chunk-parallel-mode</code> 切换（见上节），小 region 不付调度开销，大 region 吃满并行度。
@@ -218,7 +223,7 @@
 
   <!-- 并行模拟运行时 -->
   <div class="subsection">
-    <h3 class="sub-title reveal"><span class="sub-dot"></span>并行模拟运行时 P0 – P4</h3>
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>基座 · 并行模拟运行时 P0 – P4</h3>
     <p class="prose reveal">
       从 Folia 并行 Tick 优化核心演进而来，由 <code>RegionTickBootstrap</code> 装配，
       <code>use-unified-runtime</code> 控制（默认开启）。P1 / P2 / P4 已接入主链，P3 在安全边界内部分接入。
@@ -262,6 +267,101 @@
     </div>
   </div>
 
+  <!-- Mili 独有设计 -->
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>Mili 独有 · 假人（Bot / FakePlayer）系统</h3>
+    <p class="prose reveal">
+      假人是 Mili 的招牌能力之一，由 <strong>服务端补丁（Leaves Fakeplayer）+ <code>mili-api</code> 公开接口</strong>共同构成：
+      <code>BotManager</code> 统一管理假人生成 / 移除，<code>BotCreator</code> 定义生成参数，<code>Bot</code> 提供动作与状态 API。
+      每个假人有两种 tick 归属（<code>TickType</code>）：<code>ENTITY_LIST</code>（默认，走实体列表）与 <code>NETWORK</code>（像真实玩家一样按网络频率 tick）。
+      全部行为以 <strong>BotAction</strong> 描述，插件或命令可按序列调度动作并监听完整事件链。
+    </p>
+    <div class="card reveal">
+      <h3 class="card-title">BotAction 动作体系（21 个动作类）</h3>
+      <div class="chip-cloud">
+        <span class="chip">Attack 攻击</span>
+        <span class="chip">BreakBlock 挖掘</span>
+        <span class="chip">Place / UseItemOn 放置</span>
+        <span class="chip">UseItem / UseItemTo 使用物品</span>
+        <span class="chip">UseItemOffhand / OnOffhand 副手</span>
+        <span class="chip">UseItemAuto 自动使用</span>
+        <span class="chip">Move / Jump / Swim 移动</span>
+        <span class="chip">Look / Rotation 视角</span>
+        <span class="chip">Sneak 潜行</span>
+        <span class="chip">Drop 丢弃</span>
+        <span class="chip">Swap 交换手持</span>
+        <span class="chip">Fish 钓鱼</span>
+        <span class="chip">Mount 骑乘</span>
+        <span class="chip">State / Timer 基类</span>
+        <span class="chip">BotAction 接口</span>
+      </div>
+      <p class="prose-sm">配套 13 个 Bot 事件：创建 / 加入 / 加载 / 移除 / 死亡 / 生成位置 / 打开背包 / 配置修改，以及动作的调度 / 执行 / 停止三阶段事件（<code>BotActionScheduleEvent</code>、<code>BotActionExecuteEvent</code>、<code>BotActionStopEvent</code>），可在任意阶段取消或改写。</p>
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>Mili 独有 · Carpet 兼容层</h3>
+    <p class="prose reveal">
+      Mili 原生已经具备大量生电向功能（红石实验、假人、计数器、协议……）。为了让习惯 Carpet / Carpet TIS Addition / Carpet AMS Addition / Carpet ORG Addition 规则的服主平滑迁移，
+      Mili 内置了 <strong>Carpet 兼容层</strong>：开启 <code>carpet.core.enabled</code> 后，<code>CarpetCompatSync.apply()</code> 会把 Carpet 系规则<strong>映射写入 Mili 原生配置</strong>，
+      同时把这些规则注册进 <code>CarpetServerProtocol</code>，客户端 Carpet Mod 读取 / 切换规则时依然有效。日志系统另有 <code>CarpetLoggerProtocol</code> 保持 <code>/log</code> 行为兼容，TIS 的 <code>TISCMProtocol</code> 亦已接入。
+    </p>
+    <div class="chain-wrap reveal">
+      <div class="chain-col">
+        <span class="chain-cap">配置映射（仅 general 目录受 enabled 管控）</span>
+        <div class="chain-flow">
+          <span class="chain-node">carpet.core.enabled = true</span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">CarpetCompatSync.apply()<br><small>general / fake-player / counter 三组映射</small></span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">Mili 原生配置项<br><small>如 RedStoneConfig / FakeplayerConfig / WoolHopperCounterConfig</small></span>
+        </div>
+      </div>
+      <div class="chain-col">
+        <span class="chain-cap">协议兼容（不受 enabled 管控）</span>
+        <div class="chain-flow">
+          <span class="chain-node">carpet / tis / ams / org 规则</span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">CarpetServerProtocol<br><small>约 66 条规则实时注册</small></span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">客户端 Carpet Mod<br><small>读取与切换依然可用</small></span>
+        </div>
+      </div>
+    </div>
+    <p class="note reveal">
+      <strong>注意：</strong>启用 <code>carpet.core.enabled</code> 后，Mili 配置中对应的原始配置将被覆盖（源码注释明确警告）。
+      建议：只用一侧管理配置——要么用 Mili 原生 <code>lmili_config.toml</code>，要么用 <code>carpet/</code> 规则，不要混改同一项。
+    </p>
+  </div>
+
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>Mili 独有 · Rust 原生加速（mili-rust）</h3>
+    <p class="prose reveal">
+      <code>mili-rust</code> 用 Rust 编写原生优化库 <code>mili-rust-optimizer</code>（crate 类型 cdylib，release 档 lto=fat、panic=unwind、overflow-checks=true），
+      经 JNI 桥 <code>RustBridge</code> 接入 Java 侧，由 <code>EntityCullHelper</code> 在启动时加载原生库。设计原则是<strong>热路径只做批量处理</strong>：Java 每 tick 把数据装进 flat 数组或 DirectByteBuffer，一次调用、批量返回，避免逐实体 JNI 开销。
+    </p>
+    <div class="card-grid card-grid-3">
+      <div class="mini-card reveal"><h4>批量实体剔除</h4><p><code>batchCullEntitiesDirect</code>：DirectByteBuffer 零拷贝传入 AABB + 视锥 6 平面，返回可见 / 太远 / 过大 / 在身后四类结果。</p></div>
+      <div class="mini-card reveal" data-delay="80ms"><h4>视锥构建</h4><p><code>buildFrustumFromCamera</code>：从相机 FOV / 朝向 / up 向量直接构建 6 个视锥平面，供剔除复用。</p></div>
+      <div class="mini-card reveal" data-delay="160ms"><h4>TOML 配置引擎</h4><p><code>configLoad / Save / SaveMerge / Contains / GetValue / Remove / Clear</code>：带注释保留的 TOML 解析与合并写入。</p></div>
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>Mili 独有 · 生电时序与更新抑制</h3>
+    <p class="prose reveal">
+      Mili 不回避生电玩法，而是把「机制开关」做成显式配置：<code>experiment.redstone</code> 下的实验模块可恢复 1.20 前的红石粉连接机制（<code>redstone-ignore-upwards-update</code>）、
+      以 ClassCastException 实现的更新抑制（<code>cce-update-suppression</code>）、即时方块更新器（<code>instant-block-updater</code>，不支持热重载），并提供 TPS 节流（TPS 低于阈值时按概率跳过红石更新）。
+      <code>fixes.update-suppression-crash-fix</code> 默认关闭——<strong>保留原版更新抑制行为</strong>，是否阻止由更新抑制引起的崩溃由服主决定。
+    </p>
+    <div class="mode-fit reveal">
+      <span class="fit-label">生电服推荐组合</span>
+      <span>chunk-parallel-mode = "serial"</span>
+      <span>update-suppression-crash-fix 保持 false</span>
+      <span>redstone 实验项按需开启</span>
+    </div>
+  </div>
+
   <!-- 稳定性修复 -->
   <div class="subsection">
     <h3 class="sub-title reveal"><span class="sub-dot"></span>稳定性修复与 Bug 修复</h3>
@@ -275,6 +375,7 @@
           <li><strong>全局实体计数器</strong>：按区域聚合 mob 数量，避免 O(entities) 扫描</li>
           <li><strong>线程安全加固</strong>：catch(Exception) → catch(Throwable)，防止 Error 导致调度器线程静默死亡</li>
           <li><strong>真实 TPS 驱动</strong>：压力判定 / 预算分配 / 实体限流读取真实采样</li>
+          <li><strong>假人并发修复</strong>：Carpet 兼容初始化标志 volatile 化，杜绝 check-then-act 竞态</li>
         </ul>
       </div>
       <div class="card list-card reveal" data-delay="120ms">
@@ -286,12 +387,13 @@
           <li>RegionizedTaskQueue 并发引用修正</li>
           <li>RegionizedWorldData 空连接 NPE；已移除实体仍添加效果</li>
           <li>/save-all 区域安全化；tick barrier double-arrive 修复</li>
+          <li>Rust 原生库未加载修复（RustBridge.load() 接入启动链）</li>
         </ul>
       </div>
     </div>
     <p class="note reveal">
-      补丁经 <strong>Hyacinthusweight</strong>（paperweight 系）管理，构建实际使用 <code>minecraft-patches/merged-v3/</code> 下的
-      <strong>30 个合并补丁</strong>：5 个功能域合并补丁（rebrand / config-system / entity-optimizations / chunk-region / misc）+ 25 个定向修复补丁。
+      补丁经 <strong>Hyacinthusweight</strong>（paperweight 系）管理，构建实际使用 <code>minecraft-patches/merged-v3/</code> 下的合并补丁；
+      仓库 <code>mili-server/paper-patches/features/</code> 还保留 Leaves Fakeplayer、Carpet features、红石重构、更新抑制修复、Leaves 协议核心等特性补丁。
     </p>
   </div>
 </section>
@@ -301,11 +403,30 @@
   <div class="section-head reveal">
     <span class="section-index">03</span>
     <h2>功能与 API</h2>
-    <p class="section-lead">在 Folia / Paper API 之上补齐调度、观测、协议与身份能力，插件侧只需换一个更强大的后端。</p>
+    <p class="section-lead">两套 API 各司其职：fun.bm.mili.api 管调度 / 身份 / 观测，org.leavesmc.leaves 管假人 / 数据包 / 事件，插件侧只需换一个更强大的后端。</p>
   </div>
 
   <div class="card reveal">
-    <h3 class="card-title">扩展 API</h3>
+    <h3 class="card-title">Mili 特色 API（org.leavesmc.leaves，mili-api 模块）</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>API</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>Bot / 假人</td><td><code>BotManager</code> · <code>BotCreator</code> · <code>Bot</code>；生成、移除、动作调度、两种 tick 归属（ENTITY_LIST / NETWORK）</td></tr>
+          <tr><td>BotAction 动作</td><td>21 个动作类：攻击 / 挖掘 / 放置 / 使用物品 / 移动 / 视角 / 潜行 / 丢弃 / 交换 / 钓鱼 / 骑乘等</td></tr>
+          <tr><td>Bot 事件</td><td>13 个事件，覆盖假人全生命周期与动作三阶段（调度 / 执行 / 停止），均可干预</td></tr>
+          <tr><td>Bytebuf API</td><td><code>Bytebuf</code> · <code>BytebufAllocator</code> · <code>PacketAudience</code> · <code>PacketFlow</code> · <code>PacketType</code>：Netty 风格自定义数据包读写</td></tr>
+          <tr><td>数据包事件</td><td><code>PacketInEvent</code> / <code>PacketOutEvent</code>（可取消），由 <code>LeavesPacketEventConfig</code> 管控</td></tr>
+          <tr><td>玩家事件</td><td><code>PlayerOperationLimitEvent</code>（操作频率限制）、<code>UpdateSuppressionEvent</code>（更新抑制发生时机）</td></tr>
+          <tr><td>ReplayMod 摄影师</td><td><code>Photographer</code> / <code>PhotographerManager</code> 创建摄影师实体录像，<code>BukkitRecorderOption</code> 配置录制参数</td></tr>
+          <tr><td>Rust 桥接</td><td><code>RustBridge</code>（原生库加载 + 批量剔除 + TOML 引擎）、<code>TomlConfigData</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card reveal" data-delay="80ms">
+    <h3 class="card-title">基座 API（fun.bm.mili.api，lmili-api 模块）</h3>
     <div class="table-wrap">
       <table class="spec-table">
         <thead><tr><th>API</th><th>说明</th></tr></thead>
@@ -313,14 +434,10 @@
           <tr><td>统一调度 API</td><td>region / 位置感知调度（<code>Mili</code>、<code>Scheduler</code>、<code>EntityScheduler</code>、<code>UnifiedSchedulerAPI</code>）+ 插件延迟 / 周期任务；配套 SchedulerSecurityManager（审计模式）与插件线程监控</td></tr>
           <tr><td>Tick Regions API</td><td>查询 / 操作 tick 区域：<code>ThreadedRegionizer</code>、<code>ThreadedRegion</code>、<code>TickRegionData</code>、<code>RegionStats</code></td></tr>
           <tr><td>观测面</td><td>插件调度捕获（<code>PluginSchedulerCapture</code>）、指标注册表（<code>MetricsRegistry</code>）、长尾事件、JMX、spark 桥</td></tr>
-          <tr><td>ReplayMod 摄影师</td><td>创建 ReplayMod 摄影师实体录像：<code>Photographer</code> / <code>PhotographerManager</code></td></tr>
-          <tr><td>Bytebuf API</td><td>Netty 风格自定义数据包读写，独立于 NMS</td></tr>
-          <tr><td>数据包事件</td><td><code>PacketInEvent</code> / <code>PacketOutEvent</code>，可取消</td></tr>
+          <tr><td>插件身份系统</td><td><code>PluginId</code> / <code>PluginIdentity</code>、生命周期总线、资源配额、i18n SPI</td></tr>
           <tr><td>实体传送异步事件</td><td><code>EntityTeleportAsyncEvent</code>、<code>PreEntityPortalEvent</code>、<code>PostEntityPortalEvent</code></td></tr>
           <tr><td>传送门事件</td><td><code>PortalLocateEvent</code>（可改目标）、<code>EndPlatformCreateEvent</code>（可取消）</td></tr>
-          <tr><td>玩家事件</td><td><code>PostPlayerRespawnEvent</code>、<code>PlayerOperationLimitEvent</code></td></tr>
-          <tr><td>Waypoint API</td><td>实体路径点追踪与恢复</td></tr>
-          <tr><td>插件身份系统</td><td><code>PluginId</code> / <code>PluginIdentity</code>、生命周期总线、插件事件总线、i18n SPI</td></tr>
+          <tr><td>Waypoint API</td><td>实体路径点追踪与恢复（含 Folia 兼容实现）</td></tr>
         </tbody>
       </table>
     </div>
@@ -357,6 +474,8 @@ scheduler.runAsync(() -> { ... });</code></pre>
         <table class="spec-table">
           <thead><tr><th>命令</th><th>说明</th></tr></thead>
           <tbody>
+            <tr><td>假人命令</td><td>随 <code>function.fakeplayer.enable</code> 注册（源自 Leaves BotCommand）</td></tr>
+            <tr><td><code>/counter ...</code></td><td>毛料漏斗计数器（显示 / 重置 / 开关），随 <code>wool-hopper-counter</code> 启用</td></tr>
             <tr><td><code>/lmili control ...</code></td><td>运行时控制树（调度 / 预算 / IO / 压力面板）</td></tr>
             <tr><td><code>/lmili config ...</code> · <code>/lmiconfig</code></td><td>配置查看与编辑（含 GUI：<code>open-gui</code>）</td></tr>
             <tr><td><code>/lmibar ...</code></td><td>状态栏开关（TPS / Region / Memory Bar）</td></tr>
@@ -371,7 +490,7 @@ scheduler.runAsync(() -> { ... });</code></pre>
 
   <div class="card reveal">
     <h3 class="card-title">通用性能优化（不涉及生电行为修改）</h3>
-    <p class="prose-sm">来自 Gale / Lithium / Pufferfish / SparklyPaper / Kaiiju / Petal / Krypton / Leaves 等上游的通用优化：</p>
+    <p class="prose-sm">来自 Gale / Lithium / Pufferfish / SparklyPaper / Kaiiju / Petal / Krypton / Leaves 等上游的通用优化，叠加 Mili 自己的 Rust 剔除与脏追踪：</p>
     <div class="chip-cloud">
       <span class="chip">噪声生成数据结构优化</span>
       <span class="chip">AI 属性集合 / 大脑映射优化</span>
@@ -388,8 +507,10 @@ scheduler.runAsync(() -> { ... });</code></pre>
       <span class="chip">异步寻路</span>
       <span class="chip">动态视距</span>
       <span class="chip">实体数据脏追踪</span>
+      <span class="chip">红石脏追踪</span>
       <span class="chip">CPU 亲和性</span>
       <span class="chip">SIMD 优化</span>
+      <span class="chip">Rust 批量实体剔除</span>
     </div>
   </div>
 </section>
@@ -399,16 +520,16 @@ scheduler.runAsync(() -> { ... });</code></pre>
   <div class="section-head reveal">
     <span class="section-index">04</span>
     <h2>配置推荐</h2>
-    <p class="section-lead">主配置 <code>lmili_config.toml</code>（纯 Java night-config 解析）：50+ 配置模块，分为 function / experiment / optimizations / fixes / misc 等类别，支持热重载与 <code>/lmiconfig</code> 在线编辑。以下为核心参数的推荐值。</p>
+    <p class="section-lead">基座主配置 <code>lmili_config.toml</code>（50+ 模块，纯 Java night-config 解析，支持热重载与 <code>/lmiconfig</code> 在线编辑），Carpet 兼容配置放在 <code>carpet/</code> 目录。以下为核心参数的推荐值。</p>
   </div>
 
   <div class="card reveal">
-    <h3 class="card-title">核心参数（experiment.region_tick_pool）</h3>
+    <h3 class="card-title">调度基座（experiment.region_tick_pool）</h3>
     <div class="table-wrap">
       <table class="spec-table">
         <thead><tr><th>配置项</th><th>默认</th><th>推荐</th><th>理由</th></tr></thead>
         <tbody>
-          <tr><td><code>chunk-parallel-mode</code></td><td><code>parallel</code></td><td>生存服用 <code>parallel</code>；红石 / 技术服用 <code>serial</code></td><td>跨 chunk 红石信号同步依赖原版时序时选 serial</td></tr>
+          <tr><td><code>chunk-parallel-mode</code></td><td><code>parallel</code></td><td>生电 / 技术服用 <code>serial</code>；纯生存服用 <code>parallel</code></td><td>跨 chunk 红石信号与更新抑制依赖原版时序时选 serial</td></tr>
           <tr><td><code>use-unified-runtime</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>自适应切片、work-stealing 与 P4 指标链的前提；仅在排障时临时关闭</td></tr>
           <tr><td><code>entity-dependency-order</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>消除载具 / 乘客 tick 顺序抖动，无额外跨线程风险</td></tr>
           <tr><td><code>worker-count</code></td><td><code>0</code></td><td><code>0</code>（自动 = 核数 − 1）</td><td>留 1 核给系统与 IO；低配机可显式设为 2–4</td></tr>
@@ -421,7 +542,7 @@ scheduler.runAsync(() -> { ... });</code></pre>
     </div>
   </div>
 
-  <div class="card reveal" data-delay="100ms">
+  <div class="card reveal" data-delay="80ms">
     <h3 class="card-title">TPS 稳定器（optimizations.tps-stability）</h3>
     <div class="table-wrap">
       <table class="spec-table">
@@ -438,23 +559,76 @@ scheduler.runAsync(() -> { ... });</code></pre>
     </div>
   </div>
 
+  <div class="card reveal" data-delay="120ms">
+    <h3 class="card-title">假人与计数器（function.fakeplayer / function.wool-hopper-counter）</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>配置项</th><th>默认</th><th>推荐</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>fakeplayer.enable</code></td><td><code>true</code></td><td><code>true</code></td><td>启用假人并注册假人命令</td></tr>
+          <tr><td><code>fakeplayer.limit</code></td><td><code>10</code></td><td>按服需求 5–20</td><td>允许的最大假人数量</td></tr>
+          <tr><td><code>fakeplayer.resident-fakeplayer</code></td><td><code>false</code></td><td>生电服按需开启</td><td>允许假人常驻（跨重启保存）</td></tr>
+          <tr><td><code>fakeplayer.open-fakeplayer-inventory</code></td><td><code>false</code></td><td>按需</td><td>允许打开假人物品栏</td></tr>
+          <tr><td><code>fakeplayer.tickType</code></td><td><code>ENTITY_LIST</code></td><td>与真实玩家一致时用 <code>NETWORK</code></td><td>由 <code>fake-player.fakePlayerTicksLikeRealPlayer</code> 或 Carpet 规则切换</td></tr>
+          <tr><td><code>wool-hopper-counter.enabled</code></td><td><code>false</code></td><td>生电服 <code>true</code></td><td>毛料漏斗计数器，启用后注册 <code>/counter</code></td></tr>
+          <tr><td><code>wool-hopper-counter.unlimited-speed</code></td><td><code>false</code></td><td>保持默认</td><td>解除计数器速度限制</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card reveal" data-delay="160ms">
+    <h3 class="card-title">生电时序与更新抑制（experiment.redstone / fixes.update-suppression-crash-fix）</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>配置项</th><th>默认</th><th>推荐</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>update-suppression-crash-fix.enabled</code></td><td><code>false</code></td><td><code>false</code>（保持）</td><td>默认保留原版更新抑制行为；只在崩溃频发且不需要更新抑制时开启</td></tr>
+          <tr><td><code>redstone.cce-update-suppression</code></td><td><code>false</code></td><td>依赖 CCE 抑制的机器开 <code>true</code></td><td>允许使用 ClassCastException 进行更新抑制</td></tr>
+          <tr><td><code>redstone.instant-block-updater</code></td><td><code>false</code></td><td>按需（不支持热重载）</td><td>恢复即时方块更新器行为</td></tr>
+          <tr><td><code>redstone.redstone-ignore-upwards-update</code></td><td><code>false</code></td><td>1.20 前机制依赖服开 <code>true</code></td><td>红石粉不连接到相邻打开活板门上的红石粉</td></tr>
+          <tr><td><code>redstone.tps-throttle-enabled</code></td><td><code>false</code></td><td>低配红石服可开</td><td>TPS 低于 <code>tps-throttle-threshold</code>（默认 18.0）时按 <code>skip-chance</code>（默认 0.1）跳过红石更新</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card reveal" data-delay="200ms">
+    <h3 class="card-title">Carpet 兼容（carpet/ 目录）</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>配置项</th><th>默认</th><th>推荐</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>carpet.core.enabled</code></td><td><code>false</code></td><td>迁移期 <code>true</code></td><td>开启后 general 目录规则覆盖 Mili 原生配置（注意：只影响 general；fake-player / counter 组恒生效）</td></tr>
+          <tr><td><code>carpet.general.lagFreeSpawning</code></td><td><code>false</code></td><td>大型服可开</td><td> lagFreeSpawning 映射到 Mili 实体生成路径</td></tr>
+          <tr><td><code>carpet.general.fastRedstoneDust</code></td><td><code>false</code></td><td>保持默认</td><td>快速红石尘（Carpet 规则）</td></tr>
+          <tr><td><code>carpet.counter.hopperCounters</code></td><td><code>false</code></td><td>生电服 <code>true</code></td><td>等价于 <code>wool-hopper-counter.enabled</code></td></tr>
+          <tr><td><code>carpet.fake-player.commandBot</code> · <code>commandPlayer</code></td><td><code>false</code></td><td>按需</td><td>映射到 <code>fakeplayer.enable</code>（两者任一开启即启用）</td></tr>
+          <tr><td><code>carpet.fake-player.fakePlayerTicksLikeRealPlayer</code></td><td><code>false</code></td><td>按需</td><td>映射到 <code>fakeplayer.tickType = NETWORK</code></td></tr>
+          <tr><td><code>carpet.general.viewDistance</code></td><td>原版</td><td>不推荐乱动</td><td>该规则直接映射 Mili 视距配置，可能与 TPS 稳定器动态视距冲突</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="prose-sm">其余可用规则覆盖 Carpet / Carpet TIS Addition / Carpet AMS Addition / Carpet ORG Addition 常用项：<code>tntDupingFix</code>、<code>explosionNoBlockDamage</code>、<code>optimizedTNTHighPriority</code>、<code>totallyNoBlockUpdate</code>、<code>interactionUpdates</code>、<code>creativeNoClip</code>、<code>commandTick</code>、<code>hopperCountersUnlimitedSpeed</code>、<code>microTiming</code>、<code>tiscmNetworkProtocol</code>、<code>simpleInGameCalculator</code> 等，完整清单见 <code>CarpetCompatSync.registerProtocolRules()</code>。</p>
+  </div>
+
   <div class="card-grid card-grid-3">
     <article class="card scenario-card reveal">
+      <h3 class="scenario-title">生电 / 技术服</h3>
+      <ul class="dot-list">
+        <li><code>chunk-parallel-mode = "serial"</code></li>
+        <li><code>update-suppression-crash-fix</code> 保持 <code>false</code></li>
+        <li><code>wool-hopper-counter.enabled = true</code>，假人按需</li>
+        <li>红石实验项按机器需求逐个开启</li>
+      </ul>
+    </article>
+    <article class="card scenario-card reveal" data-delay="100ms">
       <h3 class="scenario-title">大型生存主世界服</h3>
       <ul class="dot-list">
         <li><code>chunk-parallel-mode = "parallel"</code></li>
         <li><code>worker-count</code> 留 0（自动）</li>
         <li><code>slice-size</code> 可降至 8–12 提升均衡</li>
         <li>TPS 稳定器 + 动态视距全开</li>
-      </ul>
-    </article>
-    <article class="card scenario-card reveal" data-delay="100ms">
-      <h3 class="scenario-title">红石 / 技术服</h3>
-      <ul class="dot-list">
-        <li><code>chunk-parallel-mode = "serial"</code></li>
-        <li><code>entity-dependency-order</code> 保持 true</li>
-        <li>其余保持默认即可</li>
-        <li>优先保证时序一致性而非吞吐</li>
       </ul>
     </article>
     <article class="card scenario-card reveal" data-delay="200ms">
@@ -471,7 +645,7 @@ scheduler.runAsync(() -> { ... });</code></pre>
   <div class="card reveal">
     <h3 class="card-title">推荐片段（lmili_config.toml）</h3>
     <pre class="code-block"><code><span class="c-k">[experiment.region_tick_pool]</span>
-chunk-parallel-mode = <span class="c-s">"parallel"</span>   <span class="c-c"># 红石 / 技术服改 "serial"</span>
+chunk-parallel-mode = <span class="c-s">"serial"</span>   <span class="c-c"># 生电 / 技术服；纯生存服用 "parallel"</span>
 use-unified-runtime = <span class="c-n">true</span>
 entity-dependency-order = <span class="c-n">true</span>
 worker-count = <span class="c-n">0</span>                  <span class="c-c"># 0 = CPU 核数 - 1</span>
@@ -479,6 +653,15 @@ use-virtual-threads = <span class="c-n">true</span>
 parallelism-threshold = <span class="c-n">4</span>
 slice-size = <span class="c-n">16</span>
 virtual-thread-timeout-ms = <span class="c-n">4000</span> <span class="c-c"># 须小于 watchdog 5000ms</span>
+
+<span class="c-k">[function.fakeplayer]</span>
+enable = <span class="c-n">true</span>
+limit = <span class="c-n">10</span>
+resident-fakeplayer = <span class="c-n">false</span>
+
+<span class="c-k">[function.wool-hopper-counter]</span>
+enabled = <span class="c-n">true</span>               <span class="c-c"># 生电服建议开启</span>
+unlimited-speed = <span class="c-n">false</span>
 
 <span class="c-k">[optimizations.tps-stability]</span>
 enabled = <span class="c-n">true</span>
@@ -488,7 +671,7 @@ recovery-threshold = <span class="c-n">19.5</span>
 enable-dynamic-view-distance = <span class="c-n">true</span>
 min-view-distance = <span class="c-n">4</span>
 max-view-distance = <span class="c-n">12</span></code></pre>
-    <p class="prose-sm">提示：修改后可 <code>/lmiconfig reload</code> 或重启生效；标有热重载不支持的项（如 use-unified-runtime、worker-count）需重启。拿不准的优化项保持默认即可——默认值即上游验证过的组合。</p>
+    <p class="prose-sm">Carpet 兼容配置另置于 <code>carpet/</code> 目录（如 <code>carpet/core.toml</code>）。提示：修改后可 <code>/lmiconfig reload</code> 或重启生效；标有热重载不支持的项（如 use-unified-runtime、worker-count、instant-block-updater）需重启。拿不准的优化项保持默认即可——默认值即上游验证过的组合。</p>
   </div>
 </section>
 
@@ -497,7 +680,21 @@ max-view-distance = <span class="c-n">12</span></code></pre>
   <div class="section-head reveal">
     <span class="section-index">05</span>
     <h2>构建与运行</h2>
-    <p class="section-lead">JDK 25+ 工具链；首次构建应用全部补丁，之后产出可直接运行的 Paperclip JAR。</p>
+    <p class="section-lead">JDK 25+ 工具链；首次构建应用全部补丁（含 LMili 基座 + Mili 独有模块与特性补丁），之后产出可直接运行的 Paperclip JAR。</p>
+  </div>
+
+  <div class="card reveal">
+    <h3 class="card-title">模块构成</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>模块</th><th>角色</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>lmili-api</code> · <code>lmili-server</code></td><td>LMili 基座</td><td>调度器、并行运行时、配置系统、稳定性修复；构建产物与服务端主配置</td></tr>
+          <tr><td><code>mili-api</code></td><td>Mili 独有</td><td><code>org.leavesmc.leaves</code> 公共 API：Bot / 假人、bytebuf、事件、摄影师、Replay</td></tr>
+          <tr><td><code>mili-rust</code></td><td>Mili 独有</td><td>Rust 原生优化库 <code>mili-rust-optimizer</code> + JNI 桥</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 
   <div class="card-grid card-grid-2">
@@ -548,7 +745,7 @@ dependencies {
     <span class="c-x">&lt;version&gt;</span>26.2-R0.1<span class="c-x">&lt;/version&gt;</span>
     <span class="c-x">&lt;scope&gt;</span>provided<span class="c-x">&lt;/scope&gt;</span>
 <span class="c-x">&lt;/dependency&gt;</span></code></pre>
-    <p class="prose-sm">插件 <code>plugin.yml</code> 声明 <code>mili-supported: true</code>，任务统一走 <code>Mili.scheduler()</code>，不要使用 BukkitScheduler.runTask*。</p>
+    <p class="prose-sm">插件 <code>plugin.yml</code> 声明 <code>mili-supported: true</code>，任务统一走 <code>Mili.scheduler()</code>，不要使用 BukkitScheduler.runTask*。使用假人 / 数据包能力时，import <code>org.leavesmc.leaves</code> 包下的 Bot / bytebuf / event 类型。</p>
   </div>
 </section>
 
@@ -560,7 +757,7 @@ dependencies {
       <img src="assets/mili-logo.png" alt="Mili Logo" class="brand-logo" />
       <div>
         <p class="footer-title">Mili · 米粒</p>
-        <p class="footer-sub">基于 Paper → Folia 的 Minecraft 26.2 服务端核心 · GPL-3.0</p>
+        <p class="footer-sub">基于 Paper → Folia → LMili 的 Minecraft 26.2 生电 / 技术服核心 · GPL-3.0</p>
       </div>
     </div>
     <div class="footer-links">
