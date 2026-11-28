@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Mili 文档 — 生电与技术服的高性能 Minecraft 服务端核心</title>
-<meta name="description" content="Mili（米粒）是基于 Paper → Folia → LMili 继承链的 Minecraft 26.2 服务端核心：区域多线程调度基座之上，叠加 Bot/假人系统、Carpet 协议兼容、Rust 原生加速与生电向红石特性。" />
+<meta name="description" content="Mili（米粒）是基于 Paper → Folia 的 Minecraft 26.2 生电 / 技术服服务端核心：在 Folia 区域多线程调度之上，提供 Bot/假人系统、Carpet 协议兼容、Rust 原生加速与生电向红石特性；LMili 系模块为实验性可选组件。" />
 <link rel="icon" type="image/png" href="assets/mili-logo.png" />
 <link rel="stylesheet" href="assets/styles.css" />
 </head>
@@ -38,7 +38,7 @@
     <p class="hero-eyebrow reveal" data-delay="80ms">Minecraft 26.2 · 生电 / 技术服服务端核心</p>
     <h1 class="hero-title reveal" data-delay="160ms">Mili <span class="hero-title-sub">· 米粒</span></h1>
     <p class="hero-tagline reveal" data-delay="240ms">
-      构建在 <strong>LMili</strong> 区域多线程调度基座之上的高性能服务端核心：<br class="br-pc" />
+      基于 <strong>Folia</strong> 区域多线程调度的高性能服务端核心：<br class="br-pc" />
       更强调度、更稳运行时，并完整支持假人、Carpet 协议与生电玩法。
     </p>
     <div class="hero-badges reveal" data-delay="320ms">
@@ -66,10 +66,9 @@
 
   <div class="prose reveal">
     <p>
-      Mili 位于 <strong>Minecraft → Paper → Folia → LMili</strong> 继承链的末端。
-      其中 <strong>LMili 是基座</strong>：统一调度器、共享 worker 池、并行模拟运行时、稳定性修复与配置系统都在这一层；
-      <strong>Mili 是本仓库的产品</strong>：在基座之上叠加 <code>mili-api</code>（Bot / 假人、字节缓冲、事件）与 <code>mili-rust</code>（Rust 原生加速）两个独有模块，
-      并把 Carpet / Carpet 系模组的规则与协议、生电向红石实验特性、更新抑制与崩溃修复补丁接进服务端。
+      Mili 位于 <strong>Minecraft → Paper → Folia</strong> 继承链的末端：区域多线程调度、tick 分区与区块模型均继承自 Folia，这是 Mili 正常运行的基础。
+      仓库内的 <code>lmili-api</code> / <code>lmili-server</code> 等 LMili 系模块属于<strong>实验性</strong>组件——统一调度器、共享 worker 池与并行模拟运行时由实验配置控制，可整体关闭并回退 Folia 原生路径，不作为 Mili 的常态定位。
+      Mili 自身的扩展是 <code>mili-api</code>（Bot / 假人、字节缓冲、事件）与 <code>mili-rust</code>（Rust 原生加速），以及 Carpet / Carpet 系模组的规则与协议、生电向红石实验特性、更新抑制与崩溃修复补丁。
     </p>
   </div>
 
@@ -89,16 +88,12 @@
       <span class="fork-role">区域多线程调度</span>
     </div>
     <div class="fork-link"></div>
-    <div class="fork-node">
-      <span class="fork-name">LMili</span>
-      <span class="fork-role">调度基座 · 稳定性 · API</span>
-    </div>
-    <div class="fork-link"></div>
     <div class="fork-node fork-node-accent">
       <span class="fork-name">Mili</span>
       <span class="fork-role">本产品 · 生电 / 技术服核心</span>
     </div>
   </div>
+  <p class="prose-sm reveal" data-delay="150ms">注：仓库内 LMili 系模块（<code>lmili-api</code> / <code>lmili-server</code>）为实验性组件，不在上述主链上，详见 02 核心设计。</p>
 
   <div class="card-grid card-grid-2">
     <article class="card mode-card reveal">
@@ -128,6 +123,7 @@
       <code class="mode-key">experiment.region_tick_pool.chunk-parallel-mode = "parallel"</code>
     </article>
   </div>
+  <p class="prose-sm reveal" data-delay="150ms">chunk-parallel-mode 由实验性的 region_tick_pool 模块提供；关闭该模块后，region 调度回归 Folia 原生路径。</p>
 
   <div class="card reveal" data-delay="150ms">
     <h3 class="card-title">命名与产物体系</h3>
@@ -136,12 +132,13 @@
         <thead><tr><th>层面</th><th>名称</th><th>说明</th></tr></thead>
         <tbody>
           <tr><td>产品名</td><td><code>Mili</code>（米粒）</td><td>用户面对的服务端核心；仓库 <code>xucy10/Mili</code></td></tr>
-          <tr><td>基座</td><td><code>LMili</code></td><td>调度 / 稳定性 / 配置基座，对应 <code>lmili-api</code>、<code>lmili-server</code> 模块</td></tr>
-          <tr><td>Mili 独有模块</td><td><code>mili-api</code> · <code>mili-rust</code></td><td>Bot / 假人 API 与 Rust 原生加速，叠加在基座之上</td></tr>
+          <tr><td>上游基础</td><td><code>Folia</code></td><td>区域多线程调度与 tick 分区模型的来源</td></tr>
+          <tr><td>实验组件</td><td><code>LMili</code>（lmili-api / lmili-server）</td><td>统一调度器、并行运行时、配置系统等实验性模块，可由配置关闭</td></tr>
+          <tr><td>Mili 独有模块</td><td><code>mili-api</code> · <code>mili-rust</code></td><td>Bot / 假人 API 与 Rust 原生加速</td></tr>
           <tr><td>服务端产物</td><td><code>lmili-26.2-paperclip.jar</code></td><td>由 <code>:lmili-server:createPaperclipJar</code> 产出，可直接运行</td></tr>
-          <tr><td>公共 API 包</td><td><code>fun.bm.mili.api</code></td><td>LMili 侧调度 / 身份 / 观测 API</td></tr>
+          <tr><td>实验模块 API 包</td><td><code>fun.bm.mili.api</code></td><td>LMili 系模块的调度 / 身份 / 观测 API</td></tr>
           <tr><td>Mili 特色 API 包</td><td><code>org.leavesmc.leaves</code></td><td>Bot / 假人、bytebuf、数据包与玩家事件、摄影师、Replay</td></tr>
-          <tr><td>配置文件</td><td><code>lmili_config.toml</code> + <code>carpet/</code> 目录</td><td>基座主配置 + Carpet 兼容配置</td></tr>
+          <tr><td>配置文件</td><td><code>lmili_config.toml</code> + <code>carpet/</code> 目录</td><td>服务端主配置 + Carpet 兼容配置</td></tr>
         </tbody>
       </table>
     </div>
@@ -153,12 +150,12 @@
   <div class="section-head reveal">
     <span class="section-index">02</span>
     <h2>核心设计</h2>
-    <p class="section-lead">基座侧：一切调度收敛于唯一权威调度器，region 内并行由受隔离的切片运行时承载。Mili 侧：在此之上生长出假人系统、Carpet 兼容层、Rust 加速与生电特性。</p>
+    <p class="section-lead">Mili 的调度根基是 Folia 的区域多线程模型；在此之上，仓库提供一条实验性的 LMili 增强线（统一调度器、并行模拟运行时），以及 Mili 自身的假人系统、Carpet 兼容层、Rust 加速与生电特性。</p>
   </div>
 
   <!-- 单一权威调度器 -->
   <div class="subsection">
-    <h3 class="sub-title reveal"><span class="sub-dot"></span>基座 · 单一权威调度器 MiliScheduler</h3>
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>实验线（LMili）· 单一权威调度器 MiliScheduler</h3>
     <p class="prose reveal">
       Folia 区域 tick 入口、DAG 节点路由、插件任务（<code>Mili.scheduler()</code> / Bukkit schedulers）、跨 region 转发，
       全部走同一条链：唯一实现 <code>MiliSchedulerImpl</code>，唯一持有者 <code>MiliSchedulerHolder</code>。
@@ -202,10 +199,10 @@
 
   <!-- RegionTickPool -->
   <div class="subsection">
-    <h3 class="sub-title reveal"><span class="sub-dot"></span>基座 · RegionTickPool — 共享 worker 池替代「每区域独占一线程」</h3>
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>实验线（LMili）· RegionTickPool — 共享 worker 池替代「每区域独占一线程」</h3>
     <p class="prose reveal">
-      完全移除 Folia 原有的 EDF 调度器，改用共享 worker 池 + 工作窃取。region 内并行模式由
-      <code>chunk-parallel-mode</code> 切换（见上节），小 region 不付调度开销，大 region 吃满并行度。
+      该模块位于 <code>experiment.region_tick_pool</code> 命名空间，属实验性增强：以共享 worker 池 + 工作窃取替代 Folia 原有的 EDF 调度器；
+      region 内并行模式由 <code>chunk-parallel-mode</code> 切换（见上节），小 region 不付调度开销，大 region 吃满并行度。不需要时可用 <code>use-unified-runtime</code> 等开关整体关闭，回退 Folia 原生路径。
     </p>
     <div class="card-grid card-grid-4">
       <div class="mini-card reveal"><h4>Virtual Thread 后端</h4><p>worker-count 变为软上限，线程按需创建，同步风格书写异步逻辑。</p></div>
@@ -223,7 +220,7 @@
 
   <!-- 并行模拟运行时 -->
   <div class="subsection">
-    <h3 class="sub-title reveal"><span class="sub-dot"></span>基座 · 并行模拟运行时 P0 – P4</h3>
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>实验线（LMili）· 并行模拟运行时 P0 – P4</h3>
     <p class="prose reveal">
       从 Folia 并行 Tick 优化核心演进而来，由 <code>RegionTickBootstrap</code> 装配，
       <code>use-unified-runtime</code> 控制（默认开启）。P1 / P2 / P4 已接入主链，P3 在安全边界内部分接入。
@@ -403,7 +400,7 @@
   <div class="section-head reveal">
     <span class="section-index">03</span>
     <h2>功能与 API</h2>
-    <p class="section-lead">两套 API 各司其职：fun.bm.mili.api 管调度 / 身份 / 观测，org.leavesmc.leaves 管假人 / 数据包 / 事件，插件侧只需换一个更强大的后端。</p>
+    <p class="section-lead">Mili 对外提供两套 API：fun.bm.mili.api（LMili 实验模块的调度 / 身份 / 观测）与 org.leavesmc.leaves（假人 / 数据包 / 事件），插件侧只需换一个更强大的后端。</p>
   </div>
 
   <div class="card reveal">
@@ -426,7 +423,7 @@
   </div>
 
   <div class="card reveal" data-delay="80ms">
-    <h3 class="card-title">基座 API（fun.bm.mili.api，lmili-api 模块）</h3>
+    <h3 class="card-title">实验模块 API（fun.bm.mili.api，lmili-api）</h3>
     <div class="table-wrap">
       <table class="spec-table">
         <thead><tr><th>API</th><th>说明</th></tr></thead>
@@ -520,17 +517,17 @@ scheduler.runAsync(() -> { ... });</code></pre>
   <div class="section-head reveal">
     <span class="section-index">04</span>
     <h2>配置推荐</h2>
-    <p class="section-lead">基座主配置 <code>lmili_config.toml</code>（50+ 模块，纯 Java night-config 解析，支持热重载与 <code>/lmiconfig</code> 在线编辑），Carpet 兼容配置放在 <code>carpet/</code> 目录。以下为核心参数的推荐值。</p>
+    <p class="section-lead">主配置 <code>lmili_config.toml</code>（50+ 模块，纯 Java night-config 解析，支持热重载与 <code>/lmiconfig</code> 在线编辑），Carpet 兼容配置放在 <code>carpet/</code> 目录。以下为核心参数的推荐值。</p>
   </div>
 
   <div class="card reveal">
-    <h3 class="card-title">调度基座（experiment.region_tick_pool）</h3>
+    <h3 class="card-title">调度实验模块（experiment.region_tick_pool）</h3>
     <div class="table-wrap">
       <table class="spec-table">
         <thead><tr><th>配置项</th><th>默认</th><th>推荐</th><th>理由</th></tr></thead>
         <tbody>
           <tr><td><code>chunk-parallel-mode</code></td><td><code>parallel</code></td><td>生电 / 技术服用 <code>serial</code>；纯生存服用 <code>parallel</code></td><td>跨 chunk 红石信号与更新抑制依赖原版时序时选 serial</td></tr>
-          <tr><td><code>use-unified-runtime</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>自适应切片、work-stealing 与 P4 指标链的前提；仅在排障时临时关闭</td></tr>
+          <tr><td><code>use-unified-runtime</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>自适应切片、work-stealing 与 P4 指标链的前提；实验模块总开关，关闭即回退 Folia 原生调度路径</td></tr>
           <tr><td><code>entity-dependency-order</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>消除载具 / 乘客 tick 顺序抖动，无额外跨线程风险</td></tr>
           <tr><td><code>worker-count</code></td><td><code>0</code></td><td><code>0</code>（自动 = 核数 − 1）</td><td>留 1 核给系统与 IO；低配机可显式设为 2–4</td></tr>
           <tr><td><code>use-virtual-threads</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>JDK 25 虚拟线程按需创建，软上限、无空闲占用</td></tr>
@@ -680,7 +677,7 @@ max-view-distance = <span class="c-n">12</span></code></pre>
   <div class="section-head reveal">
     <span class="section-index">05</span>
     <h2>构建与运行</h2>
-    <p class="section-lead">JDK 25+ 工具链；首次构建应用全部补丁（含 LMili 基座 + Mili 独有模块与特性补丁），之后产出可直接运行的 Paperclip JAR。</p>
+    <p class="section-lead">JDK 25+ 工具链；首次构建应用全部补丁（含实验模块与 Mili 独有模块），之后产出可直接运行的 Paperclip JAR。</p>
   </div>
 
   <div class="card reveal">
@@ -689,7 +686,7 @@ max-view-distance = <span class="c-n">12</span></code></pre>
       <table class="spec-table">
         <thead><tr><th>模块</th><th>角色</th><th>说明</th></tr></thead>
         <tbody>
-          <tr><td><code>lmili-api</code> · <code>lmili-server</code></td><td>LMili 基座</td><td>调度器、并行运行时、配置系统、稳定性修复；构建产物与服务端主配置</td></tr>
+          <tr><td><code>lmili-api</code> · <code>lmili-server</code></td><td>实验模块（LMili）</td><td>统一调度器、并行运行时、配置系统、稳定性修复；构建产物与服务端主配置，可由配置关闭</td></tr>
           <tr><td><code>mili-api</code></td><td>Mili 独有</td><td><code>org.leavesmc.leaves</code> 公共 API：Bot / 假人、bytebuf、事件、摄影师、Replay</td></tr>
           <tr><td><code>mili-rust</code></td><td>Mili 独有</td><td>Rust 原生优化库 <code>mili-rust-optimizer</code> + JNI 桥</td></tr>
         </tbody>
@@ -757,7 +754,7 @@ dependencies {
       <img src="assets/mili-logo.png" alt="Mili Logo" class="brand-logo" />
       <div>
         <p class="footer-title">Mili · 米粒</p>
-        <p class="footer-sub">基于 Paper → Folia → LMili 的 Minecraft 26.2 生电 / 技术服核心 · GPL-3.0</p>
+        <p class="footer-sub">基于 Paper → Folia 的 Minecraft 26.2 生电 / 技术服核心 · GPL-3.0</p>
       </div>
     </div>
     <div class="footer-links">
