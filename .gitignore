@@ -9,7 +9,6 @@ build
 /run
 **/bin/
 *.class
-/lmili-server/build.gradle.kts
 /paper-server
 /folia-server
 /paper-api
