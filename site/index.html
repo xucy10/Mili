@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mili 文档 — 基于 Folia 的高性能 Minecraft 服务端核心</title>
+<meta name="description" content="Mili（LMili）是基于 Paper → Folia fork 链的 Minecraft 26.2 服务端核心：更纯粹的区域多线程体验，更多 API，更稳定。" />
+<link rel="icon" type="image/png" href="assets/mili-logo.png" />
+<link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body>
+
+<div class="scroll-progress" id="scrollProgress"></div>
+
+<nav class="site-nav" id="siteNav">
+  <div class="nav-inner">
+    <a class="brand" href="#top">
+      <img src="assets/mili-logo.png" alt="Mili Logo" class="brand-logo" />
+      <span class="brand-name">Mili <em>文档</em></span>
+    </a>
+    <div class="nav-links">
+      <a href="#positioning">定位</a>
+      <a href="#design">设计</a>
+      <a href="#features">功能</a>
+      <a href="#config">配置推荐</a>
+      <a href="#build">构建</a>
+    </div>
+    <a class="nav-github" href="https://github.com/xucy10/Mili" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="hero-glow hero-glow-a"></div>
+  <div class="hero-glow hero-glow-b"></div>
+  <div class="hero-grid"></div>
+  <div class="hero-inner">
+    <img class="hero-logo reveal" src="assets/mili-logo.png" alt="Mili Logo" />
+    <p class="hero-eyebrow reveal" data-delay="80ms">Minecraft 26.2 · 服务端核心</p>
+    <h1 class="hero-title reveal" data-delay="160ms">Mili <span class="hero-title-sub">/ LMili · 米粒</span></h1>
+    <p class="hero-tagline reveal" data-delay="240ms">
+      基于 <strong>Paper → Folia</strong> fork 链的高性能 Minecraft 服务端核心：<br class="br-pc" />
+      更纯粹的区域多线程体验，更多 API，更稳定。
+    </p>
+    <div class="hero-badges reveal" data-delay="320ms">
+      <span class="badge">Minecraft 26.2</span>
+      <span class="badge">JDK 25+</span>
+      <span class="badge">GPL-3.0</span>
+    </div>
+    <div class="hero-actions reveal" data-delay="400ms">
+      <a class="btn btn-primary" href="#positioning">开始阅读</a>
+      <a class="btn btn-ghost" href="https://github.com/xucy10/Mili" target="_blank" rel="noopener">查看仓库</a>
+    </div>
+  </div>
+  <div class="hero-scroll-hint" aria-hidden="true"><span></span></div>
+</header>
+
+<main>
+
+<!-- ============ 项目定位 ============ -->
+<section class="section" id="positioning">
+  <div class="section-head reveal">
+    <span class="section-index">01</span>
+    <h2>项目定位</h2>
+    <p class="section-lead">一个「纯粹的 Folia」：不动生电机制、不改客户端协议，只在区域多线程调度模型之上做稳定性、正确性与通用性能的增强。</p>
+  </div>
+
+  <div class="prose reveal">
+    <p>
+      Mili（LMili，米粒）是一条 <strong>Minecraft → Paper → Folia → LMili</strong> 继承链的末端。
+      它<strong>不引入</strong>生电 / 红石机制修改与客户端协议魔改，而是专注于三件事：
+      <strong>更多 API</strong>、<strong>稳定性与 bug 修复</strong>、<strong>通用性能优化</strong>。
+      上游 Folia commit 为 <code>57f643f</code>，服务端产物为可直接运行的 Paperclip JAR。
+    </p>
+  </div>
+
+  <div class="fork-chain reveal" data-delay="100ms">
+    <div class="fork-node">
+      <span class="fork-name">Minecraft</span>
+      <span class="fork-role">原版</span>
+    </div>
+    <div class="fork-link"></div>
+    <div class="fork-node">
+      <span class="fork-name">Paper</span>
+      <span class="fork-role">服务端框架</span>
+    </div>
+    <div class="fork-link"></div>
+    <div class="fork-node">
+      <span class="fork-name">Folia</span>
+      <span class="fork-role">区域多线程调度</span>
+    </div>
+    <div class="fork-link"></div>
+    <div class="fork-node fork-node-accent">
+      <span class="fork-name">LMili</span>
+      <span class="fork-role">本项目</span>
+    </div>
+  </div>
+
+  <div class="card-grid card-grid-2">
+    <article class="card mode-card reveal">
+      <div class="mode-card-head">
+        <span class="mode-tag">serial</span>
+        <h3>更省线程的 Folia</h3>
+      </div>
+      <p>region 内所有 chunk 严格串行，tick 语义与 Folia 原版一致，同时保留共享 worker 池 / 工作窃取 / 虚拟线程的调度收益。</p>
+      <div class="mode-fit">
+        <span class="fit-label">适合</span>
+        <span>红石 / 技术服</span>
+        <span>插件重度依赖时序</span>
+      </div>
+      <code class="mode-key">experiment.region_tick_pool.chunk-parallel-mode = "serial"</code>
+    </article>
+    <article class="card mode-card mode-card-accent reveal" data-delay="120ms">
+      <div class="mode-card-head">
+        <span class="mode-tag mode-tag-accent">parallel · 默认</span>
+        <h3>region 内 chunk 并行 tick</h3>
+      </div>
+      <p>region 内 chunk 切片并行执行，吞吐优先，面向高密度主世界的大型生存服。跨 chunk 时序与 Folia 原版不再严格一致。</p>
+      <div class="mode-fit">
+        <span class="fit-label">适合</span>
+        <span>大型生存服</span>
+        <span>高密度主世界</span>
+      </div>
+      <code class="mode-key">experiment.region_tick_pool.chunk-parallel-mode = "parallel"</code>
+    </article>
+  </div>
+
+  <div class="card reveal" data-delay="150ms">
+    <h3 class="card-title">命名体系</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>层面</th><th>名称</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>品牌 / 产品名</td><td><code>Mili</code></td><td>用户面对的产品简称</td></tr>
+          <tr><td>GitHub 仓库</td><td><code>xucy10/Mili</code></td><td>代码托管地址</td></tr>
+          <tr><td>服务端核心 JAR</td><td><code>lmili-26.2-paperclip.jar</code></td><td>可运行的服务端产物</td></tr>
+          <tr><td>Maven 发布坐标</td><td><code>io.github.xucy10:lmili-api:26.2-R0.1</code></td><td>插件开发引用坐标</td></tr>
+          <tr><td>公共 API 包</td><td><code>fun.bm.mili.api</code></td><td>插件开发 import 的包名</td></tr>
+          <tr><td>内部实现包</td><td><code>fun.bm.mili.lmili.*</code></td><td>调度器、配置等核心实现</td></tr>
+          <tr><td>配置文件</td><td><code>lmili_config.toml</code></td><td>服务端主配置</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 核心设计 ============ -->
+<section class="section" id="design">
+  <div class="section-head reveal">
+    <span class="section-index">02</span>
+    <h2>核心设计</h2>
+    <p class="section-lead">一切调度收敛于唯一权威调度器；region 内并行由受隔离的切片运行时承载；稳定性建立在真实信号驱动的观测面之上。</p>
+  </div>
+
+  <!-- 单一权威调度器 -->
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>单一权威调度器 MiliScheduler</h3>
+    <p class="prose reveal">
+      Folia 区域 tick 入口、DAG 节点路由、插件任务（<code>Mili.scheduler()</code> / Bukkit schedulers）、跨 region 转发，
+      全部走同一条链：唯一实现 <code>MiliSchedulerImpl</code>，唯一持有者 <code>MiliSchedulerHolder</code>。
+      调度行为排查请以 <code>SchedulingArchitecture.describe()</code> 输出的装配快照为准。
+    </p>
+    <div class="chain-wrap reveal">
+      <div class="chain-col">
+        <span class="chain-cap">任务调度链（权威）</span>
+        <div class="chain-flow">
+          <span class="chain-node">submit(RegionTask)</span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">WorkStealingCoordinator</span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">RegionQueue</span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">SchedulerWorker<br><small>ExecutionToken 三因素所有权校验</small></span>
+        </div>
+      </div>
+      <div class="chain-col">
+        <span class="chain-cap">切片执行链（受隔离）</span>
+        <div class="chain-flow">
+          <span class="chain-node">UnifiedRuntime.submit(RuntimeTask)</span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">SliceWorkQueue<br><small>LIFO 本地 / FIFO 窃取</small></span>
+          <span class="chain-arrow">→</span>
+          <span class="chain-node">UnifiedRuntimeWorker<br><small>不做调度决策，仅执行已切片工作</small></span>
+        </div>
+      </div>
+    </div>
+    <div class="card-grid card-grid-4">
+      <div class="mini-card reveal"><h4>WorkStealingCoordinator</h4><p>唯一 work-stealing 协调器：region 队列 + ExecutionToken 所有权校验，region 独占执行。</p></div>
+      <div class="mini-card reveal" data-delay="80ms"><h4>SchedulerWorker</h4><p>唯一权威 worker 池；tick 模式下为 MiliTickThread，执行前强制 ownership 三因素验证。</p></div>
+      <div class="mini-card reveal" data-delay="160ms"><h4>VirtualThreadPool</h4><p>基于 JDK 25 虚拟线程的延迟 / 阻塞辅助池，以同步风格编写异步逻辑。</p></div>
+      <div class="mini-card reveal" data-delay="240ms"><h4>BlockingTaskIsolation</h4><p>专用平台线程池 + 信号量限流，防止 carrier pinning。</p></div>
+    </div>
+    <p class="note reveal">
+      <strong>为什么切片执行面独立成池？</strong>避免「region tick 等 slice、slice 等 token」死锁——调度决策仍全部由权威调度器完成。
+      Folia <code>TickRegionScheduler</code> 已掏空为纯委托壳，无自有 worker。
+    </p>
+  </div>
+
+  <!-- RegionTickPool -->
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>RegionTickPool — 共享 worker 池替代「每区域独占一线程」</h3>
+    <p class="prose reveal">
+      完全移除 Folia 原有的 EDF 调度器，改用共享 worker 池 + 工作窃取。region 内并行模式由
+      <code>chunk-parallel-mode</code> 切换（见上节），小 region 不付调度开销，大 region 吃满并行度。
+    </p>
+    <div class="card-grid card-grid-4">
+      <div class="mini-card reveal"><h4>Virtual Thread 后端</h4><p>worker-count 变为软上限，线程按需创建，同步风格书写异步逻辑。</p></div>
+      <div class="mini-card reveal" data-delay="80ms"><h4>DAG 并行调度</h4><p>DagExecutionEngine 非阻塞回调驱动；CompiledDag 不可变；ConflictGraph 稀疏冲突图替代 O(n²) 矩阵。</p></div>
+      <div class="mini-card reveal" data-delay="160ms"><h4>对象池复用</h4><p>ExecutionContext + ThreadLocal ObjectPool，热路径零分配。</p></div>
+      <div class="mini-card reveal" data-delay="240ms"><h4>真实执行链</h4><p>ModernDagTickExecutor 语义与上游串行路径对齐；无注册 system 时回退 LMiliTickExecutor。</p></div>
+    </div>
+    <div class="mode-fit reveal" data-delay="120ms">
+      <span class="fit-label">执行模式（按 chunk 数自动选择）</span>
+      <span>小 region：单线程同步</span>
+      <span>虚拟线程：slice 并行</span>
+      <span>平台线程：work-stealing</span>
+    </div>
+  </div>
+
+  <!-- 并行模拟运行时 -->
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>并行模拟运行时 P0 – P4</h3>
+    <p class="prose reveal">
+      从 Folia 并行 Tick 优化核心演进而来，由 <code>RegionTickBootstrap</code> 装配，
+      <code>use-unified-runtime</code> 控制（默认开启）。P1 / P2 / P4 已接入主链，P3 在安全边界内部分接入。
+    </p>
+    <div class="tier-list">
+      <div class="tier reveal">
+        <div class="tier-badge">P0</div>
+        <div class="tier-body">
+          <h4>Tick Generation 生命周期 <span class="tier-state">已接入</span></h4>
+          <p>状态机 CREATED → RUNNING → DEADLINE_EXCEEDED → DRAINING → COMPLETED/CANCELLED；generation ID 单调递增，旧 generation 迟到完成被隔离，draining 后不接受新任务。</p>
+        </div>
+      </div>
+      <div class="tier reveal" data-delay="80ms">
+        <div class="tier-badge">P1</div>
+        <div class="tier-body">
+          <h4>Unified Slice Runtime <span class="tier-state">已接入</span></h4>
+          <p>统一任务抽象 RuntimeTask；Deadline Scheduler 防止 Tick 漂移；每 region EWMA 成本预测持续校准，自适应切片目标约 2–4ms 工作量 / slice；worker 利用率与窃取可观测。</p>
+        </div>
+      </div>
+      <div class="tier reveal" data-delay="160ms">
+        <div class="tier-badge">P2</div>
+        <div class="tier-body">
+          <h4>Dependency-aware Tick DAG <span class="tier-state">已接入</span></h4>
+          <p>Region 所有权系统（非 Owner 线程不得改 state）；跨区邮箱在队列溢出时补投递而非丢弃（同一事件最多补投 2 次，容量上限 1024）；冲突检测器被动记录迟到完成与 tick 超时。</p>
+        </div>
+      </div>
+      <div class="tier reveal" data-delay="240ms">
+        <div class="tier-badge">P3</div>
+        <div class="tier-body">
+          <h4>Entity Parallel Simulation <span class="tier-state tier-state-partial">部分接入</span></h4>
+          <p>region 内实体按载具 → 乘客链拓扑排序后 tick（entity-dependency-order，默认开，仅同线程顺序重排）；Phase 引擎依赖门控为真实实现。跨线程 Phase 并行需 Folia 线程注册 + NMS patch，接入前不作宣称。</p>
+        </div>
+      </div>
+      <div class="tier reveal" data-delay="320ms">
+        <div class="tier-badge">P4</div>
+        <div class="tier-body">
+          <h4>运行时全指标 <span class="tier-state">已接入</span></h4>
+          <p>TPS / MSPT / P50 / P95 / P99、队列深度、worker 利用率、窃取与迟到计数；RealTpsSampler 由真实 tick 流驱动（传统采样在 Folia 下恒返回 20.0 假值）；长尾 Tick 诊断预算 soft 50ms / hard 250ms。出口：控制面面板 + JMX（fun.bm.mili:type=SchedulerMetrics）。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 稳定性修复 -->
+  <div class="subsection">
+    <h3 class="sub-title reveal"><span class="sub-dot"></span>稳定性修复与 Bug 修复</h3>
+    <div class="card-grid card-grid-2">
+      <div class="card list-card reveal">
+        <h3 class="card-title">稳定性机制</h3>
+        <ul class="dot-list">
+          <li><strong>Region Load Monitor</strong>：无锁滑动窗口统计区域 tick 耗时</li>
+          <li><strong>Cross-Region Helper</strong>：类型化跨区事件队列（实体伤害、方块通知等），溢出改投邮箱</li>
+          <li><strong>RegionTaskIdRegistry</strong>：全局 UUID 注册中心，防止跨区块任务 ID 碰撞崩溃</li>
+          <li><strong>全局实体计数器</strong>：按区域聚合 mob 数量，避免 O(entities) 扫描</li>
+          <li><strong>线程安全加固</strong>：catch(Exception) → catch(Throwable)，防止 Error 导致调度器线程静默死亡</li>
+          <li><strong>真实 TPS 驱动</strong>：压力判定 / 预算分配 / 实体限流读取真实采样</li>
+        </ul>
+      </div>
+      <div class="card list-card reveal" data-delay="120ms">
+        <h3 class="card-title">代表性 Bug 修复</h3>
+        <ul class="dot-list">
+          <li>玩家重生位置修正；实体传送（跨区 / 末影珍珠 / 维度切换）竞态修复</li>
+          <li>区域外寻路 / 拴绳 / 目标选择防护</li>
+          <li>POI 更新延迟、区块重载检测、龙部件同步</li>
+          <li>RegionizedTaskQueue 并发引用修正</li>
+          <li>RegionizedWorldData 空连接 NPE；已移除实体仍添加效果</li>
+          <li>/save-all 区域安全化；tick barrier double-arrive 修复</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note reveal">
+      补丁经 <strong>Hyacinthusweight</strong>（paperweight 系）管理，构建实际使用 <code>minecraft-patches/merged-v3/</code> 下的
+      <strong>30 个合并补丁</strong>：5 个功能域合并补丁（rebrand / config-system / entity-optimizations / chunk-region / misc）+ 25 个定向修复补丁。
+    </p>
+  </div>
+</section>
+
+<!-- ============ 功能与 API ============ -->
+<section class="section" id="features">
+  <div class="section-head reveal">
+    <span class="section-index">03</span>
+    <h2>功能与 API</h2>
+    <p class="section-lead">在 Folia / Paper API 之上补齐调度、观测、协议与身份能力，插件侧只需换一个更强大的后端。</p>
+  </div>
+
+  <div class="card reveal">
+    <h3 class="card-title">扩展 API</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>API</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>统一调度 API</td><td>region / 位置感知调度（<code>Mili</code>、<code>Scheduler</code>、<code>EntityScheduler</code>、<code>UnifiedSchedulerAPI</code>）+ 插件延迟 / 周期任务；配套 SchedulerSecurityManager（审计模式）与插件线程监控</td></tr>
+          <tr><td>Tick Regions API</td><td>查询 / 操作 tick 区域：<code>ThreadedRegionizer</code>、<code>ThreadedRegion</code>、<code>TickRegionData</code>、<code>RegionStats</code></td></tr>
+          <tr><td>观测面</td><td>插件调度捕获（<code>PluginSchedulerCapture</code>）、指标注册表（<code>MetricsRegistry</code>）、长尾事件、JMX、spark 桥</td></tr>
+          <tr><td>ReplayMod 摄影师</td><td>创建 ReplayMod 摄影师实体录像：<code>Photographer</code> / <code>PhotographerManager</code></td></tr>
+          <tr><td>Bytebuf API</td><td>Netty 风格自定义数据包读写，独立于 NMS</td></tr>
+          <tr><td>数据包事件</td><td><code>PacketInEvent</code> / <code>PacketOutEvent</code>，可取消</td></tr>
+          <tr><td>实体传送异步事件</td><td><code>EntityTeleportAsyncEvent</code>、<code>PreEntityPortalEvent</code>、<code>PostEntityPortalEvent</code></td></tr>
+          <tr><td>传送门事件</td><td><code>PortalLocateEvent</code>（可改目标）、<code>EndPlatformCreateEvent</code>（可取消）</td></tr>
+          <tr><td>玩家事件</td><td><code>PostPlayerRespawnEvent</code>、<code>PlayerOperationLimitEvent</code></td></tr>
+          <tr><td>Waypoint API</td><td>实体路径点追踪与恢复</td></tr>
+          <tr><td>插件身份系统</td><td><code>PluginId</code> / <code>PluginIdentity</code>、生命周期总线、插件事件总线、i18n SPI</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card-grid card-grid-2">
+    <div class="card reveal">
+      <h3 class="card-title">调度器 API 速览</h3>
+      <pre class="code-block"><code><span class="c-c">// 获取调度器</span>
+Scheduler scheduler = Mili.scheduler();
+
+<span class="c-c">// 绑定实体执行（虚拟线程，同步写法、非阻塞）</span>
+scheduler.forEntity(entity).run(ctx -> {
+    Entity e = ctx.getEntity();
+    Location target = new Location(world, x, y, z);
+    String result = ctx.awaitCrossRegion(target, targetCtx -> {
+        <span class="c-c">// 在目标 region 执行，完成后回到原 region</span>
+        return doSomethingAt(targetCtx.getEntity());
+    });
+    e.sendMessage("结果: " + result);
+});
+
+<span class="c-c">// 延迟 60 tick（3 秒）执行</span>
+scheduler.forEntity(entity).runDelayed(ctx -> {
+    ctx.getEntity().sendMessage("3 秒后触发");
+}, 60L);
+
+<span class="c-c">// 虚拟线程异步</span>
+scheduler.runAsync(() -> { ... });</code></pre>
+    </div>
+    <div class="card reveal" data-delay="120ms">
+      <h3 class="card-title">命令</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <thead><tr><th>命令</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>/lmili control ...</code></td><td>运行时控制树（调度 / 预算 / IO / 压力面板）</td></tr>
+            <tr><td><code>/lmili config ...</code> · <code>/lmiconfig</code></td><td>配置查看与编辑（含 GUI：<code>open-gui</code>）</td></tr>
+            <tr><td><code>/lmibar ...</code></td><td>状态栏开关（TPS / Region / Memory Bar）</td></tr>
+            <tr><td><code>/tpsstability</code></td><td>TPS 稳定器状态与开关</td></tr>
+            <tr><td><code>/miperf</code> · <code>/pluginid</code></td><td>性能采样 / 插件身份</td></tr>
+            <tr><td><code>/portal</code> · <code>/heatmap</code></td><td>传送门配对 / 热力图</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card reveal">
+    <h3 class="card-title">通用性能优化（不涉及生电行为修改）</h3>
+    <p class="prose-sm">来自 Gale / Lithium / Pufferfish / SparklyPaper / Kaiiju / Petal / Krypton / Leaves 等上游的通用优化：</p>
+    <div class="chip-cloud">
+      <span class="chip">噪声生成数据结构优化</span>
+      <span class="chip">AI 属性集合 / 大脑映射优化</span>
+      <span class="chip">实体移动零位移跳过</span>
+      <span class="chip">可变实体唤醒时长</span>
+      <span class="chip">canSee 检查优化</span>
+      <span class="chip">区块加载查找削减</span>
+      <span class="chip">投射物区块加载削减</span>
+      <span class="chip">寻路区域限制</span>
+      <span class="chip">网络与协议层优化</span>
+      <span class="chip">区块增量压缩</span>
+      <span class="chip">村民 lobotomize（发呆）优化</span>
+      <span class="chip">传感器工作削减</span>
+      <span class="chip">异步寻路</span>
+      <span class="chip">动态视距</span>
+      <span class="chip">实体数据脏追踪</span>
+      <span class="chip">CPU 亲和性</span>
+      <span class="chip">SIMD 优化</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 配置推荐 ============ -->
+<section class="section" id="config">
+  <div class="section-head reveal">
+    <span class="section-index">04</span>
+    <h2>配置推荐</h2>
+    <p class="section-lead">主配置 <code>lmili_config.toml</code>（纯 Java night-config 解析）：50+ 配置模块，分为 function / experiment / optimizations / fixes / misc 等类别，支持热重载与 <code>/lmiconfig</code> 在线编辑。以下为核心参数的推荐值。</p>
+  </div>
+
+  <div class="card reveal">
+    <h3 class="card-title">核心参数（experiment.region_tick_pool）</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>配置项</th><th>默认</th><th>推荐</th><th>理由</th></tr></thead>
+        <tbody>
+          <tr><td><code>chunk-parallel-mode</code></td><td><code>parallel</code></td><td>生存服用 <code>parallel</code>；红石 / 技术服用 <code>serial</code></td><td>跨 chunk 红石信号同步依赖原版时序时选 serial</td></tr>
+          <tr><td><code>use-unified-runtime</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>自适应切片、work-stealing 与 P4 指标链的前提；仅在排障时临时关闭</td></tr>
+          <tr><td><code>entity-dependency-order</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>消除载具 / 乘客 tick 顺序抖动，无额外跨线程风险</td></tr>
+          <tr><td><code>worker-count</code></td><td><code>0</code></td><td><code>0</code>（自动 = 核数 − 1）</td><td>留 1 核给系统与 IO；低配机可显式设为 2–4</td></tr>
+          <tr><td><code>use-virtual-threads</code></td><td><code>true</code></td><td><code>true</code>（保持）</td><td>JDK 25 虚拟线程按需创建，软上限、无空闲占用</td></tr>
+          <tr><td><code>parallelism-threshold</code></td><td><code>4</code></td><td><code>4</code>（保持）</td><td>低于阈值的 region 单线程同步，避免调度开销</td></tr>
+          <tr><td><code>slice-size</code></td><td><code>16</code></td><td>大 region 密集服可试 <code>8</code>–<code>12</code></td><td>更小 → 负载更均衡、调度开销更高</td></tr>
+          <tr><td><code>virtual-thread-timeout-ms</code></td><td><code>4000</code></td><td><code>≤ 4000</code></td><td>必须小于 Folia watchdog（5000ms）并预留余量</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card reveal" data-delay="100ms">
+    <h3 class="card-title">TPS 稳定器（optimizations.tps-stability）</h3>
+    <div class="table-wrap">
+      <table class="spec-table">
+        <thead><tr><th>配置项</th><th>默认</th><th>推荐</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>enabled</code></td><td><code>true</code></td><td><code>true</code></td><td>通过动态调整 tick 预算把 TPS 稳在 20</td></tr>
+          <tr><td><code>target-tps</code></td><td><code>20.0</code></td><td><code>20.0</code></td><td>目标 TPS</td></tr>
+          <tr><td><code>degrade-threshold</code> / <code>recovery-threshold</code></td><td><code>19.0</code> / <code>19.5</code></td><td>保持默认</td><td>带回滞区间，避免抖动式降级</td></tr>
+          <tr><td><code>enable-dynamic-view-distance</code></td><td><code>true</code></td><td>大型服 <code>true</code></td><td>TPS 降低时自动降视距减压</td></tr>
+          <tr><td><code>min-view-distance</code> / <code>max-view-distance</code></td><td><code>4</code> / <code>12</code></td><td>按机器配置微调</td><td>视距下限不低于 2；上限不小于下限</td></tr>
+          <tr><td><code>max-entity-limit-ratio</code></td><td><code>0.75</code></td><td>保持默认</td><td>TPS 跌破中度降级阈值时限制实体数量</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card-grid card-grid-3">
+    <article class="card scenario-card reveal">
+      <h3 class="scenario-title">大型生存主世界服</h3>
+      <ul class="dot-list">
+        <li><code>chunk-parallel-mode = "parallel"</code></li>
+        <li><code>worker-count</code> 留 0（自动）</li>
+        <li><code>slice-size</code> 可降至 8–12 提升均衡</li>
+        <li>TPS 稳定器 + 动态视距全开</li>
+      </ul>
+    </article>
+    <article class="card scenario-card reveal" data-delay="100ms">
+      <h3 class="scenario-title">红石 / 技术服</h3>
+      <ul class="dot-list">
+        <li><code>chunk-parallel-mode = "serial"</code></li>
+        <li><code>entity-dependency-order</code> 保持 true</li>
+        <li>其余保持默认即可</li>
+        <li>优先保证时序一致性而非吞吐</li>
+      </ul>
+    </article>
+    <article class="card scenario-card reveal" data-delay="200ms">
+      <h3 class="scenario-title">低配 / 保守起步</h3>
+      <ul class="dot-list">
+        <li>先用 <code>serial</code> 跑稳，再评估 parallel</li>
+        <li><code>worker-count</code> 显式设 2–4</li>
+        <li><code>min-workers-per-region = 1</code></li>
+        <li>动态视距下限设 3–4</li>
+      </ul>
+    </article>
+  </div>
+
+  <div class="card reveal">
+    <h3 class="card-title">推荐片段（lmili_config.toml）</h3>
+    <pre class="code-block"><code><span class="c-k">[experiment.region_tick_pool]</span>
+chunk-parallel-mode = <span class="c-s">"parallel"</span>   <span class="c-c"># 红石 / 技术服改 "serial"</span>
+use-unified-runtime = <span class="c-n">true</span>
+entity-dependency-order = <span class="c-n">true</span>
+worker-count = <span class="c-n">0</span>                  <span class="c-c"># 0 = CPU 核数 - 1</span>
+use-virtual-threads = <span class="c-n">true</span>
+parallelism-threshold = <span class="c-n">4</span>
+slice-size = <span class="c-n">16</span>
+virtual-thread-timeout-ms = <span class="c-n">4000</span> <span class="c-c"># 须小于 watchdog 5000ms</span>
+
+<span class="c-k">[optimizations.tps-stability]</span>
+enabled = <span class="c-n">true</span>
+target-tps = <span class="c-n">20.0</span>
+degrade-threshold = <span class="c-n">19.0</span>
+recovery-threshold = <span class="c-n">19.5</span>
+enable-dynamic-view-distance = <span class="c-n">true</span>
+min-view-distance = <span class="c-n">4</span>
+max-view-distance = <span class="c-n">12</span></code></pre>
+    <p class="prose-sm">提示：修改后可 <code>/lmiconfig reload</code> 或重启生效；标有热重载不支持的项（如 use-unified-runtime、worker-count）需重启。拿不准的优化项保持默认即可——默认值即上游验证过的组合。</p>
+  </div>
+</section>
+
+<!-- ============ 构建与运行 ============ -->
+<section class="section" id="build">
+  <div class="section-head reveal">
+    <span class="section-index">05</span>
+    <h2>构建与运行</h2>
+    <p class="section-lead">JDK 25+ 工具链；首次构建应用全部补丁，之后产出可直接运行的 Paperclip JAR。</p>
+  </div>
+
+  <div class="card-grid card-grid-2">
+    <div class="card reveal">
+      <h3 class="card-title">环境要求</h3>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <thead><tr><th>依赖</th><th>版本</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>JDK</td><td>25+</td><td>构建工具链（不是 JDK 21）</td></tr>
+            <tr><td>Git</td><td>2.x</td><td>Windows 需启用长路径支持</td></tr>
+            <tr><td>Gradle</td><td>9.4.1</td><td>wrapper 自带，无需手工安装</td></tr>
+            <tr><td>补丁系统</td><td>Hyacinthusweight 2.0.15</td><td>paperweight 系 fork 管理</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card reveal" data-delay="100ms">
+      <h3 class="card-title">构建步骤</h3>
+      <pre class="code-block"><code><span class="c-c"># 1. 克隆仓库</span>
+git clone https://github.com/xucy10/Mili.git
+cd Mili
+
+<span class="c-c"># 2. Windows 启用长路径</span>
+git config --global core.longpaths true
+
+<span class="c-c"># 3. 首次构建：应用全部补丁</span>
+./gradlew applyAllPatches --no-configuration-cache --no-build-cache
+
+<span class="c-c"># 4. 构建 Paperclip JAR</span>
+./gradlew :lmili-server:createPaperclipJar</code></pre>
+      <p class="prose-sm">产物：<code>lmili-server/build/libs/lmili-26.2-paperclip.jar</code>，直接 <code>java -jar</code> 运行。测试：<code>./gradlew :lmili-server:test :lmili-api:test</code>。</p>
+    </div>
+  </div>
+
+  <div class="card reveal">
+    <h3 class="card-title">插件开发依赖（Maven Central）</h3>
+    <pre class="code-block"><code><span class="c-c">// Gradle Kotlin DSL</span>
+repositories { mavenCentral() }
+dependencies {
+    compileOnly(<span class="c-s">"io.github.xucy10:lmili-api:26.2-R0.1"</span>)
+}
+
+<span class="c-c">&lt;!-- Maven --&gt;</span>
+<span class="c-x">&lt;dependency&gt;</span>
+    <span class="c-x">&lt;groupId&gt;</span>io.github.xucy10<span class="c-x">&lt;/groupId&gt;</span>
+    <span class="c-x">&lt;artifactId&gt;</span>lmili-api<span class="c-x">&lt;/artifactId&gt;</span>
+    <span class="c-x">&lt;version&gt;</span>26.2-R0.1<span class="c-x">&lt;/version&gt;</span>
+    <span class="c-x">&lt;scope&gt;</span>provided<span class="c-x">&lt;/scope&gt;</span>
+<span class="c-x">&lt;/dependency&gt;</span></code></pre>
+    <p class="prose-sm">插件 <code>plugin.yml</code> 声明 <code>mili-supported: true</code>，任务统一走 <code>Mili.scheduler()</code>，不要使用 BukkitScheduler.runTask*。</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <img src="assets/mili-logo.png" alt="Mili Logo" class="brand-logo" />
+      <div>
+        <p class="footer-title">Mili · 米粒</p>
+        <p class="footer-sub">基于 Paper → Folia 的 Minecraft 26.2 服务端核心 · GPL-3.0</p>
+      </div>
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/xucy10/Mili" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/PaperMC/Folia" target="_blank" rel="noopener">Folia</a>
+      <a href="https://github.com/PaperMC/Paper" target="_blank" rel="noopener">Paper</a>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/main.js"></script>
+</body>
+</html>
