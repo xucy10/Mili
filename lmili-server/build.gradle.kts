@@ -101,8 +101,19 @@ paperweight {
 // the repository produced by the intermediate `lmili` fork (upstreams/lmili/folia-server), so
 // lmili's foliaServer patches must be applied before mili filters that directory.
 afterEvaluate {
-    tasks.named("filterFoliaServerFromLmili") {
+    tasks.named(
+        "filterFoliaServerFromLmili",
+        io.papermc.paperweight.core.tasks.FilterRepo::class.java,
+    ) {
         dependsOn("applyLmiliFoliaServerPatches")
+        // Mili start - the LMili fork has no upstream checkout of its own: `upstreams/lmili`
+        // only receives the output of `filterFoliaServerFromFolia`, so `upstreams/lmili/.git`
+        // is never produced and Gradle fails input validation before the task can run.
+        // FilterRepo only uses `gitDir`'s `.git` as a template to initialise the base repo in
+        // its output directory; the folia-server content it exports comes from Folia anyway,
+        // so reuse the Folia checkout that the previous filter already depends on.
+        gitDir.set(upstreamsDirectory().map { it.dir("folia").dir(".git") })
+        // Mili end
     }
 }
 
