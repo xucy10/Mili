@@ -28,6 +28,14 @@ fun rustTargets(): List<String> {
     }
 }
 
+// Linker overrides for cross-compiling from the build host.
+// Key names must match Cargo's CARGO_TARGET_<TARGET-NAME_WITH_UNDERSCORES>_LINKER convention.
+fun cargoLinkerEnv(target: String): Map<String, String> = when (target) {
+    "x86_64-pc-windows-gnu" -> mapOf("CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER" to "x86_64-w64-mingw32-gcc")
+    "aarch64-unknown-linux-gnu" -> mapOf("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER" to "aarch64-linux-gnu-gcc")
+    else -> emptyMap()
+}
+
 // cdylib output file name and staged name for a given target
 fun rustLibNames(target: String): Pair<String, String> {
     val built = when {
@@ -80,6 +88,7 @@ tasks.register("buildRustBinariesAll") {
 
     doLast {
         val nativeTargets = rustTargets()
+        val failedTargets = mutableListOf<String>()
 
         // Detect available cargo subcommand: prefer zigbuild, fall back to build
         val useZigbuild = try {
@@ -159,15 +168,28 @@ tasks.register("buildRustBinariesAll") {
                     pb.environment()["PATH"] = cargoBinDir.absolutePath + File.pathSeparator + currentPath
                 }
             }
+            pb.environment().putAll(cargoLinkerEnv(target))
 
             val proc = pb.start()
             val output = proc.inputStream.bufferedReader().readText()
             val exitCode = proc.waitFor()
             if (exitCode != 0) {
-                logger.warn("Cargo $subcommand failed for $target (skipping):\n$output")
+                logger.warn("Cargo $subcommand failed for $target:\n$output")
+                failedTargets += target
             } else {
                 logger.lifecycle("Cargo $subcommand succeeded for $target")
             }
+        }
+
+        if (failedTargets.isNotEmpty()) {
+            val strict = providers.gradleProperty("mili.rust.strictBuild").map { it.toBoolean() }.getOrElse(false)
+            if (strict) {
+                throw GradleException(
+                    "Cargo build failed for ${failedTargets.joinToString()}. " +
+                        "Install the cross toolchains or set -Pmili.rust.strictBuild=false to skip.",
+                )
+            }
+            logger.lifecycle("Skipping failed Rust targets: ${failedTargets.joinToString()}")
         }
     }
 }
@@ -215,6 +237,20 @@ tasks.register("stageRustBinary") {
         if (!hostStaged.exists() && hostLib.exists()) {
             hostLib.copyTo(hostStaged, overwrite = true)
             logger.lifecycle("Staged host fallback: ${hostStaged.name} (${hostLib.length()} bytes)")
+        }
+
+        val staged = rustBuildDir.listFiles()?.filter { it.isFile } ?: emptyList()
+        if (staged.isEmpty()) {
+            val allowEmpty = providers.gradleProperty("mili.rust.allowEmpty").map { it.toBoolean() }.getOrElse(false)
+            if (!allowEmpty) {
+                throw GradleException(
+                    "No Rust native libraries were staged into ${rustBuildDir.absolutePath}. " +
+                        "Check that the Rust toolchain and cross linkers are installed.",
+                )
+            }
+            logger.lifecycle("Rust staging produced no native libraries (allowed by mili.rust.allowEmpty)")
+        } else {
+            logger.lifecycle("Staged ${staged.size} Rust native library(ies): ${staged.joinToString { it.name }}")
         }
     }
 }

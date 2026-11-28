@@ -45,6 +45,19 @@ jobs:
           distribution: zulu
           java-version: 25
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
+
+      - name: Install Rust cross-compilation toolchains
+        run: |
+          set -eux
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 gcc-aarch64-linux-gnu
+          x86_64-w64-mingw32-gcc --version | head -1
+          aarch64-linux-gnu-gcc --version | head -1
+
       - name: Build Hyacinthusweight plugin from source
         run: |
           set -eux
@@ -135,6 +148,16 @@ jobs:
             echo "ERROR: lmili-server/src/minecraft/ was deleted!"
             exit 1
           fi
+
+      - name: Build Rust JNI Libraries
+        run: |
+          set -eux
+          # mili-rust packages native JNI libraries into the final jar; build them explicitly
+          # so failures are visible instead of being silently skipped.
+          ./gradlew :mili-rust:buildRustBinariesAll :mili-rust:stageRustBinary --no-configuration-cache --stacktrace
+          ls -la mili-rust/build/rust
+          # At least the host Linux x86_64 library must exist before packaging.
+          test -f mili-rust/build/rust/libmili_optimizer.so
 
       - name: Build Paperclip Jar
         run: ./gradlew :lmili-server:createPaperclipJar --no-configuration-cache -PbstatsPluginId=${{ secrets.BSTATS_PLUGIN_ID }}
