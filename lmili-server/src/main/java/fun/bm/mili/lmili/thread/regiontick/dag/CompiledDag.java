@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntLists;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -222,6 +223,18 @@ public final class CompiledDag {
          * 获取当前 tick。
          */
         long currentTick();
+
+        /**
+         * 获取本次 slice 执行的运行时输入（worker / slice / context）。
+         *
+         * <p>Mili 扩展：DAG 系统注册后长期复用，而每次 tick 要处理的工作单元不同；
+         * 节点必须通过本方法取回本次的 slice，否则无法真实执行 tick 工作。</p>
+         *
+         * @return 本次 slice 执行输入；若本次执行未携带（例如引擎被独立调用）返回 null
+         */
+        default @Nullable fun.bm.mili.lmili.thread.regiontick.RegionTickSliceExecution execution() {
+            return null;
+        }
     }
 
     /**

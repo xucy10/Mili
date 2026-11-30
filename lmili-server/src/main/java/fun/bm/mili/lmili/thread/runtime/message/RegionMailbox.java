@@ -1,5 +1,8 @@
 package fun.bm.mili.lmili.thread.runtime.message;
 
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -14,6 +17,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>邮箱是无锁的并发队列，支持多 Producer 单 Consumer 模型。
  */
 public final class RegionMailbox {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     /** Region ID */
     private final long regionId;
@@ -75,8 +80,12 @@ public final class RegionMailbox {
                 message.execute();
                 processedCount.incrementAndGet();
                 count++;
-            } catch (Exception e) {
-                // 记录错误但不中断处理
+            } catch (Throwable t) {
+                // Mili start - fix: 原先 catch(Exception) 后完全静默，跨区消息丢失不可观测；
+                // 现记日志并捕获 Throwable，保证队列处理不被单条消息打断
+                LOGGER.error("[RegionMailbox-#{}] Failed to process cross-region message",
+                        regionId, t);
+                // Mili end
                 processedCount.incrementAndGet();
             }
         }
@@ -97,7 +106,11 @@ public final class RegionMailbox {
                 message.execute();
                 processedCount.incrementAndGet();
                 count++;
-            } catch (Exception e) {
+            } catch (Throwable t) {
+                // Mili start - fix: 与 processAll 保持一致的失败可观测性
+                LOGGER.error("[RegionMailbox-#{}] Failed to process cross-region message",
+                        regionId, t);
+                // Mili end
                 processedCount.incrementAndGet();
             }
         }

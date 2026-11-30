@@ -43,5 +43,11 @@ public class CommandRegister {
             // 命令注册失败不允许阻断服务器启动（§6.2 规则 10）
             com.mojang.logging.LogUtils.getLogger().warn("[CommandRegister] Failed to register /tpsstability", t);
         }
+        // Nexus 诊断命令（/nexusdiag）；注册失败仅记录，不影响启动
+        try {
+            fun.bm.mili.nexus.server.NexusDiagnostics.register();
+        } catch (Throwable t) {
+            com.mojang.logging.LogUtils.getLogger().warn("[CommandRegister] Failed to register /nexusdiag", t);
+        }
     }
 }

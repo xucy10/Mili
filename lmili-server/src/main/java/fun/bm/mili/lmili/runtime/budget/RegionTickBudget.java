@@ -6,6 +6,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
 
 /**
  * Region Tick 预算 —— 单个 region 单个 tick 的 CPU 时间账本（需求 #3）（ARCHITECTURE_AdaptiveRuntime.md §3.12）。
@@ -22,6 +23,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * 超过 hard 一律拒绝。预留 5% 是"并行 tick 不得无条件塞任务"的缓冲，仅 reserve 开启时可动用。
  *
  * <p>线程模型：单写者（该 region 的 tick 执行者）+ 控制线程只读（诊断）；计数器 long + CAS（lock-free，§6.5）。
+ *
+ * <p><b>内存方向优化</b>：分池计数器由 {@code AtomicLong[]}（数组 + 每池一个
+ * {@code AtomicLong}，共 8 个对象）改为单个 {@link AtomicLongArray}
+ * （一个对象 + 一个 long[]），CAS 语义逐元素完全一致。每次账本分配原本会产生约 10 个
+ * 短命对象，现降至 4 个；在「每 tick × 每 region × 多次申请」的频率下显著降低年轻代压力。</p>
  */
 public final class RegionTickBudget {
 
@@ -38,26 +44,26 @@ public final class RegionTickBudget {
 
     /** 总账（起点 = hardBudgetNanos；含 soft~hard 窗口与 reserve） */
     private final AtomicLong remaining;
-    /** 分池（ENTITY/BLOCK/CHUNK/FLUID/PLUGIN + RESERVE） */
-    private final AtomicLong[] poolRemaining;
+    /** 分池（ENTITY/BLOCK/CHUNK/FLUID/PLUGIN + RESERVE）；单对象承载，避免每池一个 AtomicLong */
+    private final AtomicLongArray poolRemaining;
     private final AtomicBoolean reserveOpen;
 
     public RegionTickBudget(long softBudgetNanos, long hardBudgetNanos, TickBudgetConfig config, boolean reserveOpen) {
         this.softBudgetNanos = softBudgetNanos;
         this.hardBudgetNanos = Math.max(softBudgetNanos, hardBudgetNanos);
         this.remaining = new AtomicLong(this.hardBudgetNanos);
-        this.poolRemaining = new AtomicLong[TickTaskType.values().length + 1];
+        this.poolRemaining = new AtomicLongArray(TickTaskType.values().length + 1);
         long allocated = 0;
         for (TickTaskType t : TickTaskType.values()) {
             if (t == TickTaskType.SAVE) {
                 continue; // SAVE 不占 CPU 预算
             }
             final long share = config.defaultEstimateNanos(t);
-            this.poolRemaining[t.ordinal()] = new AtomicLong(Math.min(share, this.softBudgetNanos));
+            this.poolRemaining.set(t.ordinal(), Math.min(share, this.softBudgetNanos));
             allocated += share;
         }
         this.reserveNanos = Math.max(0, softBudgetNanos - allocated);
-        this.poolRemaining[RESERVE_IDX] = new AtomicLong(this.reserveNanos);
+        this.poolRemaining.set(RESERVE_IDX, this.reserveNanos);
         this.reserveOpen = new AtomicBoolean(reserveOpen);
     }
 
@@ -87,12 +93,11 @@ public final class RegionTickBudget {
             return false;
         }
         // 2. 分池（池间不可挪用，防止 Plugin 挤占 Entity）
-        final AtomicLong pool = poolRemaining[type.ordinal()];
-        if (pool != null && tryDeduct(pool, nanos)) {
+        if (tryDeduct(this.poolRemaining, type.ordinal(), nanos)) {
             return true;
         }
         // 3. 分池耗尽 → reserve（仅 ParallelExecutor 的 fan-out 消耗场景）
-        if (reserveOpen.get() && tryDeduct(poolRemaining[RESERVE_IDX], nanos)) {
+        if (this.reserveOpen.get() && tryDeduct(this.poolRemaining, RESERVE_IDX, nanos)) {
             return true;
         }
         // 未消费成功 → 归还总账
@@ -150,19 +155,31 @@ public final class RegionTickBudget {
             if (t == TickTaskType.SAVE) {
                 continue;
             }
-            final AtomicLong pool = poolRemaining[t.ordinal()];
-            pools.put(t, pool != null ? pool.get() : 0);
+            pools.put(t, this.poolRemaining.get(t.ordinal()));
         }
         return new BudgetStats(softBudgetNanos, hardBudgetNanos, remaining.get(), reserveOpen.get(), pools);
     }
 
-    private static boolean tryDeduct(AtomicLong counter, long nanos) {
+    private static boolean tryDeduct(final AtomicLong counter, final long nanos) {
         while (true) {
             final long cur = counter.get();
             if (cur < nanos) {
                 return false;
             }
             if (counter.compareAndSet(cur, cur - nanos)) {
+                return true;
+            }
+        }
+    }
+
+    /** 分池数组版的 CAS 扣减（与 {@link #tryDeduct(AtomicLong, long)} 语义一致）。 */
+    private static boolean tryDeduct(final AtomicLongArray counters, final int index, final long nanos) {
+        while (true) {
+            final long cur = counters.get(index);
+            if (cur < nanos) {
+                return false;
+            }
+            if (counters.compareAndSet(index, cur, cur - nanos)) {
                 return true;
             }
         }

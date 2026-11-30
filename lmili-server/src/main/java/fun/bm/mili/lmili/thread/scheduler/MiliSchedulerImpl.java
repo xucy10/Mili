@@ -7,11 +7,13 @@ import fun.bm.mili.lmili.thread.scheduler.execute.SchedulerLifecycle;
 import fun.bm.mili.lmili.thread.scheduler.execute.SchedulerWorker;
 import fun.bm.mili.lmili.thread.scheduler.execute.VirtualThreadPool;
 import fun.bm.mili.lmili.thread.scheduler.execute.WorkStealingCoordinator;
+import fun.bm.mili.lmili.thread.scheduler.isolation.TaskIsolationManager;
 import fun.bm.mili.lmili.thread.scheduler.internal.DefaultBatchHandle;
 import fun.bm.mili.lmili.thread.scheduler.internal.DefaultTaskHandle;
 import fun.bm.mili.lmili.thread.scheduler.internal.DiagnosticCollector;
 import fun.bm.mili.lmili.thread.scheduler.internal.PerformanceMetrics;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.util.concurrent.locks.LockSupport;
@@ -76,6 +78,9 @@ public final class MiliSchedulerImpl implements MiliScheduler {
     private final Thread[] workerThreads;
     private final SchedulerWorker[] workers;
 
+    // ---- Mili start - fix: 任务隔离器 ----
+    private final TaskIsolationManager isolationManager;
+
     // ---- 状态 ----
     // C-11/C-19 修复：使用 SchedulerLifecycle 替代 AtomicBoolean
     private final SchedulerLifecycle lifecycle = new SchedulerLifecycle();
@@ -99,6 +104,9 @@ public final class MiliSchedulerImpl implements MiliScheduler {
         this.virtualThreadPool = new VirtualThreadPool(config.poolName);
         this.workStealingCoordinator = new WorkStealingCoordinator(config.carrierThreads);
         this.blockingTaskIsolation = new BlockingTaskIsolation();
+        // Mili start - fix: 任务隔离器 —— 单个任务拖垮全局时的防线
+        this.isolationManager = new TaskIsolationManager(
+                this.workStealingCoordinator, config.tickThreads, config.threadNamePrefix);
 
         LOGGER.info("[MiliScheduler] Initialized (pool={}, carrierThreads={}, maxBlocking={})",
                 config.poolName, config.carrierThreads, config.maxBlockingTasks);
@@ -150,6 +158,9 @@ public final class MiliSchedulerImpl implements MiliScheduler {
             if (task.isBlocking()) {
                 // 阻塞任务 → 提交到专用阻塞池
                 submitBlockingTask(task, handle);
+            } else if (task.regionId() == RegionTask.ASYNC_REGION_ID) {
+                // 全局异步车道 → 无令牌并发执行，避免与 GLOBAL(-1) 单飞互斥自死锁
+                submitAsyncLaneTask(task, handle);
             } else {
                 // 普通任务 → 提交到 work-stealing 队列
                 submitRegionTask(task, handle);
@@ -202,6 +213,8 @@ public final class MiliSchedulerImpl implements MiliScheduler {
 
         if (task.isBlocking()) {
             submitBlockingTask(task, handle);
+        } else if (task.regionId() == RegionTask.ASYNC_REGION_ID) {
+            submitAsyncLaneTask(task, handle);
         } else {
             submitRegionTask(task, handle);
         }
@@ -237,6 +250,8 @@ public final class MiliSchedulerImpl implements MiliScheduler {
                     if (!handle.isCancelled()) {
                         if (task.isBlocking()) {
                             submitBlockingTask(task, handle);
+                        } else if (task.regionId() == RegionTask.ASYNC_REGION_ID) {
+                            submitAsyncLaneTask(task, handle);
                         } else {
                             submitRegionTask(task, handle);
                         }
@@ -323,6 +338,10 @@ public final class MiliSchedulerImpl implements MiliScheduler {
             }
         }
 
+        // 步骤 2.5：Mili start - fix: 停止所有隔离会话（专属线程），解绑槽位交还全局池
+        isolationManager.shutdown();
+        // Mili end
+
         // 步骤 3：停止 work-stealing coordinator（drain 剩余任务 + cancel 它们）
         List<RegionTask> remaining = workStealingCoordinator.shutdown();
         if (!remaining.isEmpty()) {
@@ -365,6 +384,9 @@ public final class MiliSchedulerImpl implements MiliScheduler {
     @Override
     public void unregisterRegion(long regionId) {
         if (lifecycle.isShuttingDown()) return;
+        // Mili start - fix: 解除该 region 的隔离（如有），回收专属线程
+        isolationManager.release(regionId);
+        // Mili end
         // 从 WorkStealingCoordinator 注销 region（清理 regionSlots）
         // 使用非阻塞 deregisterRegion（不等待 barrier，适合频繁生命周期操作）
         workStealingCoordinator.deregisterRegion(regionId);
@@ -454,6 +476,11 @@ public final class MiliSchedulerImpl implements MiliScheduler {
         public long timeoutMillis() { return delegate.timeoutMillis(); }
 
         @Override
+        public @Nullable RegionTask.RegionContext regionContext() {
+            return delegate.regionContext();
+        }
+
+        @Override
         @NotNull
         public String name() { return delegate.name(); }
 
@@ -462,7 +489,11 @@ public final class MiliSchedulerImpl implements MiliScheduler {
             handle.cancel();
             try {
                 delegate.onCancel();
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                // Mili start - fix: delegate.onCancel 是 plugin 任务注册的取消回调，
+                // 此前静默吞掉会让 plugin 侧清理失败不可见（handle.cancel 已先行，这里只留痕）。
+                LOGGER.warn("[MiliScheduler] delegate.onCancel failed", t);
+                // Mili end
             }
         }
     }
@@ -477,6 +508,34 @@ public final class MiliSchedulerImpl implements MiliScheduler {
         // 性能优化：使用可复用的追踪任务包装器，避免匿名类开销
         RegionTask trackedTask = new TrackedRegionTask(task, handle, metrics, diagnostics, true);
         workStealingCoordinator.submit(trackedTask);
+    }
+
+    /**
+     * 提交全局异步车道任务 —— 直接并发执行，不占用 region execution token。
+     *
+     * <p>普通区域任务受 {@code RegionState} 单飞互斥约束：同一 regionId 同时只能有一个
+     * 执行者。若公共异步 API 的任务走 GLOBAL({@code -1})，调用方在全局任务里等待自己
+     * 提交的异步子任务时，子任务将永远拿不到执行令牌（自死锁）。
+     * {@link RegionTask#ASYNC_REGION_ID} 走本通道，由虚拟线程池并发执行。</p>
+     */
+    private void submitAsyncLaneTask(@NotNull RegionTask task, @NotNull DefaultTaskHandle handle) {
+        final RegionTask trackedTask = new TrackedRegionTask(task, handle, metrics, diagnostics, false);
+        virtualThreadPool.submit(() -> {
+            if (handle.isCancelled()) {
+                metrics.recordCancellation();
+                try {
+                    task.onCancel();
+                } catch (Throwable t) {
+                    LOGGER.warn("[MiliScheduler] Async lane delegate.onCancel failed", t);
+                }
+                return;
+            }
+            try {
+                trackedTask.execute();
+            } catch (Throwable t) {
+                // TrackedRegionTask 已记录失败并 completeExceptionally，这里不再重复日志
+            }
+        });
     }
 
     /**
@@ -521,6 +580,14 @@ public final class MiliSchedulerImpl implements MiliScheduler {
         return diagnostics;
     }
 
+    /**
+     * Mili start - fix: 任务隔离器访问器（诊断用）。
+     */
+    @NotNull
+    public TaskIsolationManager isolationManager() {
+        return isolationManager;
+    }
+
     // ---- 实体调度器实现 ----
 
     /**
@@ -533,6 +600,21 @@ public final class MiliSchedulerImpl implements MiliScheduler {
         EntitySchedulerImpl(@NotNull EntityRef entityRef, @NotNull MiliSchedulerImpl scheduler) {
             this.entityRef = entityRef;
             this.scheduler = scheduler;
+        }
+
+        /**
+         * 为实体任务构造 Folia 区域上下文（可选）。
+         *
+         * <p>{@link EntityScheduler.EntityRef#level()} 以 {@code Object} 持有 ServerLevel
+         * （避免 api 包编译期依赖 NMS）；此处转换并按 C-10 的 chunk 编码解出坐标，
+         * 供 carrier worker 在执行前重建 ticking region / worldData。</p>
+         */
+        private static RegionTask.RegionContext entityRegionContext(@NotNull final EntityScheduler.EntityRef ref) {
+            if (!(ref.level() instanceof final net.minecraft.server.level.ServerLevel level)) {
+                return null;
+            }
+            final long rid = ref.regionId();
+            return new RegionTask.RegionContext(level, (int) (rid & 0xFFFFFFFFL), (int) (rid >>> 32));
         }
 
         @Override
@@ -551,6 +633,7 @@ public final class MiliSchedulerImpl implements MiliScheduler {
             // regionId 从实体位置计算（chunkX, chunkZ），保证同一 region 的实体共享队列
             return scheduler.submit(RegionTask.builder(entityRef.regionId())
                     .task(taskAction)
+                    .regionContext(entityRegionContext(entityRef))
                     .build());
         }
 
@@ -570,6 +653,7 @@ public final class MiliSchedulerImpl implements MiliScheduler {
             return scheduler.scheduleDelayed(
                     RegionTask.builder(entityRef.regionId())
                             .task(taskAction)
+                            .regionContext(entityRegionContext(entityRef))
                             .build(),
                     delayTicks * 50L, TimeUnit.MILLISECONDS
             );
@@ -589,7 +673,10 @@ public final class MiliSchedulerImpl implements MiliScheduler {
                                 serverLevel, chunkX, chunkZ);
                     }
                 }
-            } catch (Exception e) {
+            } catch (Throwable t) {
+                // Mili start - fix: fail-safe 降级也捕获 Throwable，避免 Error 从查询路径逃逸
+                LOGGER.debug("[MiliSchedulerImpl] Failed to resolve owning thread for entity", t);
+                // Mili end
                 // 如果无法获取位置信息，返回 false 以确保安全
             }
             return false;
@@ -613,7 +700,10 @@ public final class MiliSchedulerImpl implements MiliScheduler {
                     net.minecraft.world.entity.Entity entity = serverLevel.getEntity(entityRef.entityId());
                     return entity != null && entity.isAlive();
                 }
-            } catch (Exception e) {
+            } catch (Throwable t) {
+                // Mili start - fix: fail-safe 降级也捕获 Throwable，避免 Error 从存活检查路径逃逸
+                LOGGER.debug("[MiliSchedulerImpl] Failed to read entity liveness", t);
+                // Mili end
                 // 如果无法获取实体，假设已死亡
             }
             return false;

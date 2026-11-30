@@ -89,11 +89,26 @@ public final class RegionState {
         final int owner;
         private final AtomicBoolean released = new AtomicBoolean(false);
 
+        /**
+         * Mili start - fix: 执行槽位归属线程（null = 未指定）。
+         *
+         * <p>非 null 时，worker 在执行前必须确认当前线程就是该线程，否则视为
+         * ownership 违规并拒绝执行（任务会被迁移到真正的槽位线程）。</p>
+         */
+        @javax.annotation.Nullable
+        public final Thread ownerThread;
+
         ExecutionToken(RegionState state, long regionId, long generation, int owner) {
+            this(state, regionId, generation, owner, null);
+        }
+
+        ExecutionToken(RegionState state, long regionId, long generation, int owner,
+                       @javax.annotation.Nullable Thread ownerThread) {
             this.state = state;
             this.regionId = regionId;
             this.generation = generation;
             this.owner = owner;
+            this.ownerThread = ownerThread;
         }
 
         /**
@@ -137,6 +152,16 @@ public final class RegionState {
         }
 
         /**
+         * Mili start - fix: 校验当前线程是否为该 token 的执行槽位线程。
+         *
+         * @return true 若通过（未绑定或匹配）；false 表示槽位线程不同（不可执行）
+         */
+        public boolean isOwnerThreadCurrent() {
+            Thread t = this.ownerThread;
+            return t == null || t == Thread.currentThread();
+        }
+
+        /**
          * 转移执行权到另一个 worker（用于 BlockingTask 场景，R2-03 修复）。
          *
          * <p>新的 owner 将在其任务完成后调用 release()。
@@ -167,6 +192,63 @@ public final class RegionState {
      * 写入是不可变的（final field），因此 token 持有 regionId 是线程安全的。</p>
      */
     private final AtomicLong regionIdRef = new AtomicLong(0L);
+
+    /**
+     * Mili start - fix: 执行槽位 —— 「任务隔离」的载体状态。
+     *
+     * <p>记录当前为该 region 实际执行任务的线程（{@code null} = 未指定，沿用 carrier 线程池线程）。
+     * 非 null 时 {@link ExecutionToken} 强制要求 owner 是该线程（防线程被复用后误判 ownership）；
+     * 同时 {@link #setOwnerThread} 非 CAS 失败表明该槽位仍被旧线程占用，可据此安全替换。</p>
+     */
+    private final AtomicReference<Thread> ownerThreadRef = new AtomicReference<>(null);
+
+    /**
+     * 设置执行槽位归属线程（CAS；返回 true 表示由本次调用写入成功）。
+     *
+     * @param thread 期望的归属线程，null 清除
+     */
+    public boolean setOwnerThread(@javax.annotation.Nullable final Thread thread) {
+        return ownerThreadRef.compareAndSet(null, thread);
+    }
+
+    /**
+     * 获取当前执行槽位归属线程（null = 未指定）。
+     */
+    @javax.annotation.Nullable
+    public Thread getOwnerThread() {
+        return ownerThreadRef.get();
+    }
+
+    /**
+     * Mili start - fix: 是否已隔离（槽位绑定到某条专属线程）。
+     */
+    public boolean isIsolated() {
+        return ownerThreadRef.get() != null;
+    }
+
+    /**
+     * Mili start - fix: 强制重绑执行槽位到新的专属线程（隔离器专用）。
+     *
+     * <p>用于「任务隔离」：当某 region 的任务被判定为中慢速污染时，把该 region
+     * 的后续执行权重绑到新建的专属线程；仍在旧线程上执行的污染任务不受影响，
+     * 其 token 释放时的 {@code CAS(旧线程, null)} 会失败，因此不会误清新绑定。</p>
+     *
+     * @param newThread 新的归属线程（非 null）
+     * @return 之前的归属线程（可能为 null）
+     */
+    @javax.annotation.Nullable
+    public Thread rebindOwnerThread(@org.jetbrains.annotations.NotNull final Thread newThread) {
+        return ownerThreadRef.getAndSet(newThread);
+    }
+
+    /**
+     * Mili start - fix: 仅在当前槽位仍为 expected 时解绑（隔离结束/region 注销）。
+     *
+     * @return true 若解绑成功
+     */
+    public boolean clearOwnerThreadIf(@javax.annotation.Nullable final Thread expected) {
+        return ownerThreadRef.compareAndSet(expected, null);
+    }
 
     /**
      * 创建 ACTIVE/IDLE 状态的 RegionState。
@@ -299,6 +381,22 @@ public final class RegionState {
      * @return ExecutionToken 或 null
      */
     public ExecutionToken tryAcquireExecution(int owner) {
+        // Mili start - fix: 单参重载也必须遵守槽位约束 —— 否则任何 worker 都能抢走
+        // 已隔离 region 的执行权，隔离机制形同虚设。未隔离时（bound==null）行为不变。
+        return tryAcquireExecution(owner, Thread.currentThread());
+    }
+
+    /**
+     * Mili start - fix: 带执行槽位绑定的获取执行权。
+     *
+     * <p>若当前线程不是已绑定的槽位线程（且槽位非 null），返回 null —— 由调用方
+     * （WorkStealingCoordinator / 隔离器）把该 region 的任务路由到新线程。
+     *</p>
+     *
+     * @param owner       worker id
+     * @param ownerThread 期望的归属线程（null = 不检查）
+     */
+    public ExecutionToken tryAcquireExecution(int owner, @javax.annotation.Nullable final Thread ownerThread) {
         while (true) {
             Snapshot current = snapshot.get();
             if (current.phase != Phase.ACTIVE) {
@@ -307,13 +405,20 @@ public final class RegionState {
             if (current.execState != ExecState.IDLE) {
                 return null; // 已有执行者
             }
+            Thread bound = ownerThreadRef.get();
+            if (bound != null && ownerThread != null && bound != ownerThread) {
+                return null; // 槽位已被另一条线程占用 —— 交给隔离器迁移
+            }
             long newGen = generationCounter.incrementAndGet();
             Snapshot next = new Snapshot(
                     Phase.ACTIVE, ExecState.RUNNING, owner,
                     current.queued, newGen);
             if (snapshot.compareAndSet(current, next)) {
+                if (bound == null && ownerThread != null) {
+                    ownerThreadRef.set(ownerThread);
+                }
                 // RISK-01：token 携带 regionId
-                return new ExecutionToken(this, regionIdRef.get(), newGen, owner);
+                return new ExecutionToken(this, regionIdRef.get(), newGen, owner, ownerThreadRef.get());
             }
         }
     }
@@ -328,6 +433,9 @@ public final class RegionState {
      * 导致 RUNNING→IDLE CAS 永远不执行。
      */
     void releaseExecution(ExecutionToken token) {
+        if (token.ownerThread != null) {
+            ownerThreadRef.compareAndSet(token.ownerThread, null);
+        }
         while (true) {
             Snapshot current = snapshot.get();
             if (current.generation != token.generation) {
@@ -369,7 +477,7 @@ public final class RegionState {
             if (snapshot.compareAndSet(current, next)) {
                 token.released.set(true); // 旧 token 失效（AtomicBoolean）
                 // RISK-01：新 token 也携带 regionId
-                return new ExecutionToken(this, regionIdRef.get(), newGen, newOwner);
+                return new ExecutionToken(this, regionIdRef.get(), newGen, newOwner, token.ownerThread);
             }
         }
     }

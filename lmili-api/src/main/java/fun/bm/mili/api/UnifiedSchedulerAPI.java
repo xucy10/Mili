@@ -252,17 +252,10 @@ public final class UnifiedSchedulerAPI {
             Objects.requireNonNull(task, "task");
             Objects.requireNonNull(unit, "unit");
             if (delay < 0) throw new IllegalArgumentException("delay must be >= 0");
-            // 使用内部调度器的延迟执行
-            long delayTicks = Math.max(1, unit.toMillis(delay) / 50);
-            Mili.scheduler().runAsync(() -> {
-                try {
-                    Thread.sleep(unit.toMillis(delay));
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-                task.run();
-            });
+            // Mili start - fix: 此前为 runAsync + Thread.sleep —— 等待期间白占一个 worker/虚拟线程，
+            // 且无法取消、不受插件禁用影响。改为交给权威调度器的真实延迟路径。
+            Mili.scheduler().runDelayed(task, delay, unit);
+            // Mili end
         }
 
         @Override

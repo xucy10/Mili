@@ -60,6 +60,18 @@ public abstract class RootNode extends LiteralNode {
     public void register() {
         PaperCommands.INSTANCE.setValid();
         PaperCommands.INSTANCE.getDispatcher().register((LiteralArgumentBuilder<CommandSourceStack>) compile());
+
+        // Mili start - 注册根命令简写别名（如 /pld）：与本名共用同一条 attach 装配线，
+        // 保证子命令、权限校验与执行入口完全一致。
+        for (final String alias : aliases()) {
+            if (alias == null || alias.isBlank() || alias.equals(name)) continue;
+            final LiteralArgumentBuilder<CommandSourceStack> aliasRoot =
+                    io.papermc.paper.command.brigadier.Commands.literal(alias);
+            this.attach(aliasRoot);
+            PaperCommands.INSTANCE.getDispatcher().register(aliasRoot);
+        }
+        // Mili end
+
         PaperCommands.INSTANCE.invalidate();
         Bukkit.getOnlinePlayers().forEach(org.bukkit.entity.Player::updateCommands);
     }
@@ -67,6 +79,12 @@ public abstract class RootNode extends LiteralNode {
     public void unregister() {
         PaperCommands.INSTANCE.setValid();
         PaperCommands.INSTANCE.getDispatcher().getRoot().removeCommand(name);
+        // Mili start - 别名同样需要注销，否则配置热卸载后残留可用命令
+        for (final String alias : aliases()) {
+            if (alias == null || alias.isBlank() || alias.equals(name)) continue;
+            PaperCommands.INSTANCE.getDispatcher().getRoot().removeCommand(alias);
+        }
+        // Mili end
         PaperCommands.INSTANCE.invalidate();
         Bukkit.getOnlinePlayers().forEach(org.bukkit.entity.Player::updateCommands);
     }

@@ -329,6 +329,18 @@ public final class WorkStealingCoordinator {
         return stealWork(localWorkerId);
     }
 
+    /**
+     * Mili start - fix: 槽位是否可被当前线程取用。
+     *
+     * <p>未绑定（bound == null）：任何人可取（常规 work-stealing）。<br>
+     * 已绑定：仅绑定线程自己可取 —— 被隔离 region 的执行权已移交专属线程，
+     * 其他 carrier 不得再抢（污染任务留在原线程，后续任务由新线程接替）。</p>
+     */
+    private static boolean acceptSlot(@javax.annotation.Nullable final Thread bound,
+                                      @NotNull final Thread self) {
+        return bound == null || bound == self;
+    }
+
     @Nullable
     private PollResult pollFromLocalCache(int localWorkerId) {
         WorkerState worker = workers[localWorkerId];
@@ -338,13 +350,16 @@ public final class WorkStealingCoordinator {
             RegionSlot slot = regionSlots.get(cachedRegionId);
             if (slot != null && slot.queue.isActive()) {
                 RegionState state = slot.queue.regionState();
-                RegionState.ExecutionToken token = state.tryAcquireExecution(localWorkerId);
-                if (token != null) {
-                    RegionTask task = slot.queue.pop();
-                    if (task != null) {
-                        return new PollResult(task, token, slot.queue);
+                if (acceptSlot(state.getOwnerThread(), Thread.currentThread())) {
+                    RegionState.ExecutionToken token =
+                            state.tryAcquireExecution(localWorkerId, Thread.currentThread());
+                    if (token != null) {
+                        RegionTask task = slot.queue.pop();
+                        if (task != null) {
+                            return new PollResult(task, token, slot.queue);
+                        }
+                        token.release(); // 队列为空，回退
                     }
-                    token.release(); // 队列为空，回退
                 }
             }
         }
@@ -368,8 +383,11 @@ public final class WorkStealingCoordinator {
             if (slot != null) {
                 // 修复：验证 slot 仍然存在于 regionSlots 中且是同一个 generation
                 if (isSlotValid(slot)) {
-                    PollResult result = tryStealFromSlot(slot, localWorkerId);
-                    if (result != null) return result;
+                    RegionState state = slot.queue.regionState();
+                    if (acceptSlot(state.getOwnerThread(), Thread.currentThread())) {
+                        PollResult result = tryStealFromSlot(slot, localWorkerId);
+                        if (result != null) return result;
+                    }
                 }
                 attempts++;
             }
@@ -379,8 +397,11 @@ public final class WorkStealingCoordinator {
             if (slot != null) {
                 // 修复：验证 slot 仍然存在于 regionSlots 中且是同一个 generation
                 if (isSlotValid(slot)) {
-                    PollResult result = tryStealFromSlot(slot, localWorkerId);
-                    if (result != null) return result;
+                    RegionState state = slot.queue.regionState();
+                    if (acceptSlot(state.getOwnerThread(), Thread.currentThread())) {
+                        PollResult result = tryStealFromSlot(slot, localWorkerId);
+                        if (result != null) return result;
+                    }
                 }
                 attempts++;
             }
@@ -405,7 +426,8 @@ public final class WorkStealingCoordinator {
     private PollResult tryStealFromSlot(RegionSlot slot, int localWorkerId) {
         if (slot != null && slot.queue.isActive()) {
             RegionState state = slot.queue.regionState();
-            RegionState.ExecutionToken token = state.tryAcquireExecution(localWorkerId);
+            RegionState.ExecutionToken token =
+                    state.tryAcquireExecution(localWorkerId, Thread.currentThread());
             if (token != null) {
                 RegionTask task = slot.queue.steal();
                 if (task != null) {
@@ -485,6 +507,17 @@ public final class WorkStealingCoordinator {
          */
         public int ownerId() {
             return token.owner();
+        }
+
+        /**
+         * Mili start - fix: 返回 token 绑定的执行槽位线程（null = 未绑定）。
+         *
+         * <p>供 SchedulerWorker 在执行前做「槽位线程 == 当前线程」的最终校验，
+         * 防止隔离重绑与 acquire 之间发生竞态导致错误线程执行。</p>
+         */
+        @javax.annotation.Nullable
+        public Thread ownerThread() {
+            return token.ownerThread;
         }
 
         /**

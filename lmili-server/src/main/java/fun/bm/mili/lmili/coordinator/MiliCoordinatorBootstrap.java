@@ -51,6 +51,16 @@ public final class MiliCoordinatorBootstrap {
 
             // 暴露给插件侧
             LMili.installCoordinator(new CoordinatorBridge(coordinator));
+
+            // Mili start - fix: 注册资源包事件派发器（早于 loadPlugins，保证第一次
+            // PlayerResourcePackStatusEvent 时监听已就位）。失败仅降级不阻断启动。
+            try {
+                fun.bm.mili.lmili.thread.resourcepack.ResourcePackBootstrap.install();
+            } catch (Throwable t) {
+                LOGGER.warn("[CoordinatorBootstrap] resource-pack dispatcher install failed (degraded)", t);
+            }
+            // Mili end
+
             LOGGER.info("[CoordinatorBootstrap] Coordinator installed with {} components",
                     coordinator.components().size());
         } catch (Throwable t) {

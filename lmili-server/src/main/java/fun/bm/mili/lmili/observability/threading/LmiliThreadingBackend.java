@@ -24,6 +24,7 @@ import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -79,10 +80,17 @@ public final class LmiliThreadingBackend implements ThreadingBackend {
         return MiliSchedulerHolder.get();
     }
 
+    // Mili start - fix: ServerPluginRegionScheduler 为无状态实现（owner 每次从
+    // LMili.currentOwner() 动态解析、shutdown() 为空），此前每次调用都 new 一个
+    // 新实例。改为共享单例，避免 plugin 高频调用时产生无意义对象分配；
+    // 对 plugin 持有的旧引用无任何影响（cancel/submit 语义与实例无关）。
+    private static final PluginRegionScheduler REGION_SCHEDULER = new ServerPluginRegionScheduler();
+
     @Override
     public @NotNull PluginRegionScheduler regionScheduler() {
-        return new ServerPluginRegionScheduler();
+        return REGION_SCHEDULER;
     }
+    // Mili end
 
     @Override
     public @NotNull String version() {
@@ -113,6 +121,44 @@ public final class LmiliThreadingBackend implements ThreadingBackend {
         schedulersByKey.clear();
         try { REGION_DELAY_POOL.shutdown(); } catch (Throwable ignored) {}
     }
+
+    /**
+     * Mili start - fix: 逐插件释放线程资源。
+     *
+     * <p>此前 {@code executorsByKey} / {@code schedulersByKey} 只增不减，只有全局
+     * {@link #shutdown()} 才清空；插件每次加载若使用不同的 {@code namePrefix}
+     * 就会留下一个永不关闭的虚拟线程池，反复 reload 会持续累积线程资源。
+     * 现在插件禁用时由身份系统调用本方法，按 {@link #keyOf} 同样的规则移除并关闭该插件的全部池。</p>
+     */
+    @Override
+    public void evictPluginResources(final @Nullable Object pluginId) {
+        if (pluginId == null) return;
+        final String prefix = String.valueOf(pluginId) + "::";
+
+        int releasedExecutors = 0;
+        for (final Iterator<Map.Entry<String, PluginExecutorImpl>> it =
+                 executorsByKey.entrySet().iterator(); it.hasNext(); ) {
+            final Map.Entry<String, PluginExecutorImpl> entry = it.next();
+            if (!entry.getKey().startsWith(prefix)) continue;
+            try { entry.getValue().shutdown(); } catch (Throwable ignored) {}
+            it.remove();
+            releasedExecutors++;
+        }
+
+        int releasedSchedulers = 0;
+        for (final Iterator<Map.Entry<String, PluginSchedulerImpl>> it =
+                 schedulersByKey.entrySet().iterator(); it.hasNext(); ) {
+            final Map.Entry<String, PluginSchedulerImpl> entry = it.next();
+            if (!entry.getKey().startsWith(prefix)) continue;
+            try { entry.getValue().shutdown(); } catch (Throwable ignored) {}
+            it.remove();
+            releasedSchedulers++;
+        }
+
+        LOGGER.info("[Threading] evicted resources for plugin {} (executors={}, schedulers={})",
+                prefix, releasedExecutors, releasedSchedulers);
+    }
+    // Mili end
 
     private PluginExecutorImpl createExecutor(PluginThreadSpec spec) {
         VirtualThreadPool pool = new VirtualThreadPool(spec.namePrefix());
@@ -406,9 +452,31 @@ public final class LmiliThreadingBackend implements ThreadingBackend {
     }
 
     public static final class JdkStructuredScope implements StructuredConcurrency {
+        // Mili start - fix: StructuredTaskScope 在 JDK 21-25 仍是 @PreviewFeature，
+        // 服务端未以 --enable-preview 启动时反射实例化必然失败。原实现让每次
+        // scope() 调用都重走一遍 Class.forName + newInstance + 异常捕获/堆栈填充，
+        // 失败路径上的无谓开销全部转嫁给 plugin。这里把可用性探测收敛为类初始化期
+        // 一次：可用则正常构造（probe 的临时实例立即关闭）；不可用则构造快速失败，
+        // 由 scope() 捕获后降级 LatchedStructuredScope（行为与原来一致）。
+        private static final boolean JDK_SCOPE_AVAILABLE = probeJdkScope();
+
+        private static boolean probeJdkScope() {
+            try {
+                Class<?> sofClass = Class.forName("java.util.concurrent.StructuredTaskScope$ShutdownOnFailure");
+                Object probe = sofClass.getDeclaredConstructor().newInstance();
+                try { sofClass.getMethod("close").invoke(probe); } catch (Throwable ignored) {}
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
         private final Object scope;
 
         JdkStructuredScope() {
+            if (!JDK_SCOPE_AVAILABLE) {
+                throw new UnsupportedOperationException("JDK StructuredTaskScope not available");
+            }
             try {
                 Class<?> sofClass = Class.forName("java.util.concurrent.StructuredTaskScope$ShutdownOnFailure");
                 java.lang.reflect.Constructor<?> ctor = sofClass.getDeclaredConstructor();
@@ -417,6 +485,7 @@ public final class LmiliThreadingBackend implements ThreadingBackend {
                 throw new UnsupportedOperationException("JDK StructuredTaskScope not available", t);
             }
         }
+        // Mili end
 
         @Override
         public @NotNull <T> SubTask<T> fork(@NotNull Callable<T> task) {

@@ -26,6 +26,7 @@ import org.leavesmc.leaves.command.LiteralNode;
 import org.leavesmc.leaves.command.RootNode;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -56,6 +57,14 @@ public final class PluginIdCommand extends RootNode {
 
     private static final String PERM_BASE = "mili.admin.identity";
 
+    /**
+     * 简写别名：{@code /pld} 与 {@code /pluginid} 等价。
+     *
+     * <p>由 {@link #aliases()} 声明，{@link RootNode#register()} 会为每个别名注册一棵
+     * 共享同名子树与执行入口的等价命令树。</p>
+     */
+    private static final List<String> ALIASES = List.of("pld");
+
     public PluginIdCommand() {
         super("pluginid", PERM_BASE);
         children(new ListCommand(),
@@ -69,6 +78,11 @@ public final class PluginIdCommand extends RootNode {
     }
 
     @Override
+    public List<String> aliases() {
+        return ALIASES;
+    }
+
+    @Override
     protected boolean execute(@NotNull final CommandContext context) throws CommandSyntaxException {
         sendHelp(context.getSender());
         return true;
@@ -76,6 +90,9 @@ public final class PluginIdCommand extends RootNode {
 
     private static void sendHelp(final CommandSender sender) {
         sender.sendMessage(Component.text(I18nManager.get("pluginid.help.title"), NamedTextColor.GOLD));
+        // Mili - 提示简写别名 /pld（仅提示文本，命令树注册见 aliases()）
+        sender.sendMessage(Component.text("  /pld" + "                   "
+                + I18nManager.get("pluginid.help.alias"), NamedTextColor.GRAY));
         sender.sendMessage(Component.text("  /pluginid list", NamedTextColor.GRAY)
                 .append(Component.text("                 " + I18nManager.get("pluginid.help.list"), NamedTextColor.WHITE)));
         sender.sendMessage(Component.text("  /pluginid info <id>", NamedTextColor.GRAY)
@@ -105,6 +122,37 @@ public final class PluginIdCommand extends RootNode {
             case FAILED     -> NamedTextColor.DARK_RED;
             case UNLOADED   -> NamedTextColor.DARK_GRAY;
         };
+    }
+
+    /**
+     * 展示用状态：以 Bukkit PluginManager 的真实启用状态校正 LMili registry 快照。
+     *
+     * <p>插件可能经面板 / PlugMan / 手动等方式在 LMili 之外被禁用，而 identity bootstrap 的
+     * {@code PluginDisableEvent} 未（或未及时）送达，registry 里仍留着 ACTIVE/OBSERVE；
+     * 直接展示会让 operator 误判“仍可运行”。此处对已加载到 Bukkit 的插件以其真实状态为准，
+     * 查不到对应 Bukkit 插件时（addon/未加载）保持原状态。</p>
+     */
+    private static PluginStatus effectiveStatus(@NotNull final PluginIdentity identity) {
+        final PluginStatus status = identity.status();
+        if (status != PluginStatus.ACTIVE && status != PluginStatus.OBSERVE) {
+            return status;
+        }
+        final Plugin bukkit = PluginIdentityAutoDiscovery.lookupBukkitPlugin(identity.id());
+        if (bukkit != null && !bukkit.isEnabled()) {
+            return PluginStatus.DISABLED;
+        }
+        return status;
+    }
+
+    /** LMili 状态与 Bukkit 实际状态不一致时给出灰色标注，避免误读（一致或无 Bukkit 插件时为空）。 */
+    private static Component bukkitMismatchHint(@NotNull final PluginIdentity identity,
+                                               @NotNull final PluginStatus shown) {
+        final Plugin bukkit = PluginIdentityAutoDiscovery.lookupBukkitPlugin(identity.id());
+        if (bukkit == null || shown == identity.status()) {
+            return Component.empty();
+        }
+        return Component.text(" {bukkit:" + (bukkit.isEnabled() ? "ENABLED" : "DISABLED") + "}",
+                NamedTextColor.DARK_GRAY);
     }
 
     /**
@@ -174,7 +222,11 @@ public final class PluginIdCommand extends RootNode {
          * @return PluginId（保证非 null），但可能不在 identity registry 中
          */
         private static PluginId resolve(@NotNull final CommandContext context) {
-            final String raw = context.getArgument(PluginIdArgument.class);
+            // 子命令的 <id> 参数挂在下级 PluginIdArgument 节点上；当 operator 只输入
+            // "/pluginid <sub>" 而不带 <id> 时，执行会落在字面量节点（它同样覆写了 execute），
+            // 此时上下文中并不存在 "id" 参数。必须用 getArgumentOrDefault 兜底，
+            // 否则 brigadier 会抛 IllegalArgumentException("No such argument 'id' exists on this command")。
+            final String raw = context.getArgumentOrDefault(PluginIdArgument.class, null);
             if (raw == null || raw.isBlank()) return null;
 
             // 1. 严格双段格式（V2 §23 硬要求；单段直接拒绝）
@@ -210,9 +262,11 @@ public final class PluginIdCommand extends RootNode {
                     I18nManager.get("pluginid.list.title", all.size()),
                     NamedTextColor.GOLD));
             for (final PluginIdentity p : all) {
+                final PluginStatus shown = effectiveStatus(p);
                 sender.sendMessage(
                         Component.text("  " + p.id().value(), NamedTextColor.WHITE)
-                                .append(Component.text(" [" + p.status() + "]", statusColor(p.status())))
+                                .append(Component.text(" [" + shown + "]", statusColor(shown)))
+                                .append(bukkitMismatchHint(p, shown))
                                 .append(Component.text(" " + p.version(), NamedTextColor.GRAY))
                                 .append(Component.text(" " + p.type(), NamedTextColor.DARK_AQUA))
                                 .append(Component.text(" (" + p.source() + ")", NamedTextColor.DARK_GRAY)));
@@ -522,7 +576,7 @@ public final class PluginIdCommand extends RootNode {
             sender.sendMessage(Component.text("  " + I18nManager.get("pluginid.status.identity") + " ", NamedTextColor.GRAY)
                     .append(Component.text(identity.name() + " v" + identity.version(), NamedTextColor.WHITE)));
             sender.sendMessage(Component.text("  " + I18nManager.get("pluginid.status.status") + " ", NamedTextColor.GRAY)
-                    .append(Component.text(identity.status().name(), statusColor(identity.status()))));
+                    .append(Component.text(effectiveStatus(identity).name(), statusColor(effectiveStatus(identity)))));
             sender.sendMessage(Component.text("  source: ", NamedTextColor.GRAY)
                     .append(Component.text(identity.source(), NamedTextColor.WHITE)));
 

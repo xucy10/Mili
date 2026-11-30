@@ -110,6 +110,11 @@ public class OptimizedLinearRegionFile extends AbstractRegionFile {
 
         volatile boolean dirty = false;
         volatile boolean loaded = false;
+        // Mili start - fix: 每个 bucket 的真实写入计数。master 同步在快照前捕获该值，
+        // 若同步期间计数又变化（有新写入），则本次同步不得清除该 bucket 的 dirty，
+        // 否则下一次同步会把旧 master 字节当作“未变更”照抄，使新数据永久无法落盘。
+        final java.util.concurrent.atomic.AtomicLong writeCount = new java.util.concurrent.atomic.AtomicLong();
+        // Mili end
     }
 
     final Bucket[] buckets = new Bucket[BUCKET_COUNT];
@@ -442,10 +447,26 @@ public class OptimizedLinearRegionFile extends AbstractRegionFile {
     }
 
     void makeBucketDirty(int chunkIndex) {
-        final int bucketIndex = chunkIndex >> BUCKET_SHIFT;
+        this.markBucketDirty(chunkIndex >> BUCKET_SHIFT);
+    }
+
+    /**
+     * 标记 bucket 为脏并递增写入计数。每次真实 chunk 写入（含删除）都会经过这里。
+     *
+     * <p>计数供 {@code LinearFormatMigrator.writeMainFileBucketed} 判断“快照之后是否又有写入”：
+     * master 同步先在读取 bucket 前捕获计数，结束时仅当计数未变才清 dirty。这样并发写入
+     * （区域 tick 线程 / chunk I/O 线程）不会因 dirty 被清除而把旧 master 数据重新写回，
+     * 避免表现为区块/容器/实体数据回档（玩家物品消失）。
+     */
+    void markBucketDirty(int bucketIndex) {
         final Bucket bucket = this.buckets[bucketIndex];
 
         bucket.dirty = true;
+        bucket.writeCount.incrementAndGet();
+    }
+
+    long getBucketWriteCount(int bucketIndex) {
+        return this.buckets[bucketIndex].writeCount.get();
     }
 
     void markAsNotDirty(int bucketIndex) {

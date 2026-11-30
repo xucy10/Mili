@@ -11,6 +11,7 @@ import fun.bm.mili.lmili.thread.runtime.UnifiedRuntime;
 import fun.bm.mili.lmili.thread.runtime.UnifiedRuntimeHolder;
 import fun.bm.mili.lmili.thread.runtime.generation.TickGeneration;
 import fun.bm.mili.lmili.thread.runtime.metrics.RuntimeMetrics;
+import fun.bm.mili.lmili.thread.scheduler.isolation.TaskIsolationManager;
 import io.papermc.paper.threadedregions.RegionizedWorldData;
 import io.papermc.paper.threadedregions.TickRegions;
 import net.minecraft.server.level.ServerLevel;
@@ -52,10 +53,21 @@ public final class ChunkTickDispatcher {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long SLOW_TICK_THRESHOLD_MS = 50;
-    // 超时时间：4秒（留1秒给 watchdog）
-    private static final long TICK_TIMEOUT_MS = 4000;
     // Tick 间隔：50ms (20 TPS)
     private static final long TICK_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+
+    /**
+     * Mili start - fix: 零完成熔断阈值 —— 同一 region 连续多少轮「零完成」后降级为单 slice。
+     */
+    private static final int ZERO_COMPLETE_DEGRADE_THRESHOLD = 2;
+
+    /**
+     * Mili start - fix(P1): 超时后等待 straggler slice 终止的上限（<< 一个 tick 周期）。
+     * cancel(true) 只是中断请求；若不等它真正结束就允许下一 generation 开始，
+     * 旧 slice 会与新 generation 并发写同一批 chunk（跨代数据竞争）。
+     */
+    private static final long STRAGGLER_FENCE_NS = TimeUnit.MILLISECONDS.toNanos(150);
+    // Mili end
 
     private final WorkerPoolManager poolManager;
     private final int parallelismThreshold;
@@ -73,6 +85,13 @@ public final class ChunkTickDispatcher {
     // 全局统计
     private final AtomicInteger totalTimeouts = new AtomicInteger(0);
     private final AtomicInteger totalErrors = new AtomicInteger(0);
+
+    /**
+     * Mili start - fix: 零完成熔断器 —— 连续多轮「零完成」的 region 降级为单 slice，
+     * 避免它继续向全局 carrier 队列倾倒大量并行 slice 而拖垮其它 region。
+     */
+    private final ConcurrentHashMap<Long, ZeroCompleteTracker> zeroCompleteTrackers
+            = new ConcurrentHashMap<>();
 
     // ---- 修复：定期清理 stale pendingChunkFutures 的计数器 ----
     private volatile long lastCleanupTime = 0;
@@ -133,8 +152,15 @@ public final class ChunkTickDispatcher {
         final String modeLabel = serialMode ? "serial"
                 : poolManager.isVirtualThreadMode() ? "virtual" : "platform";
         boolean tickTimedOut = false;
+        // Mili start - fix: 零完成降级 —— 连续多轮零完成的 region 不再走并行切片，
+        // 改为单 slice 串行，立即减少对全局 carrier 队列的压力。
+        final boolean degraded = isDegraded(context.regionId);
         try {
-            if (serialMode || chunkCount < parallelismThreshold) {
+            if (serialMode || degraded || chunkCount < parallelismThreshold) {
+                if (degraded && !serialMode && chunkCount >= parallelismThreshold) {
+                    LOGGER.warn("[RegionTickPool] Region #{} degraded to single-slice "
+                                    + "after consecutive zero-completion ticks", context.regionId);
+                }
                 tickTimedOut = !dispatchSingleSlice(context, chunks.toLongArray());
             } else if (poolManager.isVirtualThreadMode()) {
                 tickTimedOut = !dispatchParallelVirtual(context, chunks.toLongArray());
@@ -172,6 +198,15 @@ public final class ChunkTickDispatcher {
                         fun.bm.mili.lmili.thread.runtime.diagnostics.LongTailTickDiagnostics.BlockingReason.UNKNOWN,
                         0L, 0, 0L, 0, false, 0);
             }
+
+            // Mili start - fix: 零完成采样 → 降级熔断 + 任务隔离上报。
+            final boolean zeroComplete = context.isLastTickZeroCompletion();
+            updateZeroCompleteTracker(context.regionId, zeroComplete);
+            final TaskIsolationManager isolator = TaskIsolationManager.current();
+            if (isolator != null && context.regionId >= 0L) {
+                isolator.onRegionTickSample(context.regionId, elapsed, tickTimedOut, zeroComplete);
+            }
+            // Mili end
 
             // 诊断日志（按配置间隔输出，0 为禁用）
             final int statsInterval = fun.bm.mili.config.modules.experiment.RegionTickPoolConfig.statsLogInterval;
@@ -326,6 +361,10 @@ public final class ChunkTickDispatcher {
                 for (CompletableFuture<Void> future : sliceFutures) {
                     future.cancel(true);
                 }
+                // Mili start - fix(P1): 有界等待其真正终止；等不到则按与 platform 路径相同的
+                // 口径记录 LATE_GENERATION 冲突（此前 virtual 路径不记，监控无法归因）。
+                fenceStragglerSlices(regionId, generationId, sliceFutures);
+                // Mili end
             }
 
         } catch (Throwable throwable) {
@@ -340,6 +379,48 @@ public final class ChunkTickDispatcher {
         }
         return completed;
     }
+
+    // Mili start - fix(P1): straggler fence —— 有界等待被中断的 slice 真正终止。
+    // cancel(true) 只是中断请求；这里最多再等 STRAGGLER_FENCE_NS（远小于一个 tick 周期），
+    // 仍不终止则按 LATE_GENERATION 记录冲突，保证监控口径与 platform 路径一致。
+    private void fenceStragglerSlices(final long regionId,
+                                      final long generationId,
+                                      final CompletableFuture<Void>[] sliceFutures) {
+        if (sliceFutures == null || sliceFutures.length == 0) {
+            return;
+        }
+        final long deadline = System.nanoTime() + STRAGGLER_FENCE_NS;
+        for (final CompletableFuture<Void> future : sliceFutures) {
+            if (future == null || future.isDone()) {
+                continue;
+            }
+            final long left = deadline - System.nanoTime();
+            if (left <= 0L) {
+                break;
+            }
+            try {
+                future.get(left, TimeUnit.NANOSECONDS);
+            } catch (final Throwable ignored) {
+                // 被取消/异常终止都属预期；这里只关心"是否真的停了"
+            }
+        }
+        for (int i = 0; i < sliceFutures.length; i++) {
+            final CompletableFuture<Void> future = sliceFutures[i];
+            if (future == null || future.isDone()) {
+                continue;
+            }
+            fun.bm.mili.lmili.thread.runtime.conflict.ConflictDetectorHolder.get()
+                    .recordConflict(
+                            fun.bm.mili.lmili.thread.runtime.conflict.ParallelConflictDetector.ConflictType.LATE_GENERATION,
+                            regionId, generationId,
+                            "virtual tick deadline exceeded, slice #" + i + " still running after fence");
+            LOGGER.warn("[RegionTickPool] Virtual tick straggler in region #{} gen={} slice#{} "
+                    + "did not stop within {}ms fence", regionId, generationId, i,
+                    TimeUnit.NANOSECONDS.toMillis(STRAGGLER_FENCE_NS));
+            return; // 每轮 tick 记一条即可，避免刷屏
+        }
+    }
+    // Mili end
 
     /**
      * Platform Thread 并行模式 —— 将 slices 分配给 worker 队列。
@@ -609,6 +690,8 @@ public final class ChunkTickDispatcher {
         }
         // R4-修复: 清理 Adaptive Slicer 统计（region 已销毁，无需保留其 slice 历史）
         regionSlicers.remove(regionId);
+        // Mili start - fix: 清理零完成熔断器状态
+        zeroCompleteTrackers.remove(regionId);
     }
 
     /**
@@ -674,4 +757,44 @@ public final class ChunkTickDispatcher {
             unified.recordSliceExecution(regionId, chunksInSlice, executionNanos);
         }
     }
+
+    // ---- Mili start - fix: 零完成降级熔断 ----
+
+    /**
+     * 该 region 是否应降级为单 slice 执行。
+     */
+    private boolean isDegraded(final long regionId) {
+        final ZeroCompleteTracker tracker = zeroCompleteTrackers.get(regionId);
+        return tracker != null && tracker.shouldDegrade();
+    }
+
+    /**
+     * 更新零完成计数（有任何完成即清零）。
+     */
+    private void updateZeroCompleteTracker(final long regionId, final boolean zeroComplete) {
+        if (regionId < 0L) return;
+        zeroCompleteTrackers
+                .computeIfAbsent(regionId, id -> new ZeroCompleteTracker())
+                .record(zeroComplete);
+    }
+
+    /**
+     * 连续零完成计数器。
+     */
+    private static final class ZeroCompleteTracker {
+        private final AtomicInteger consecutiveZero = new AtomicInteger(0);
+
+        void record(final boolean zeroComplete) {
+            if (zeroComplete) {
+                consecutiveZero.incrementAndGet();
+            } else {
+                consecutiveZero.set(0);
+            }
+        }
+
+        boolean shouldDegrade() {
+            return consecutiveZero.get() >= ZERO_COMPLETE_DEGRADE_THRESHOLD;
+        }
+    }
+    // Mili end
 }

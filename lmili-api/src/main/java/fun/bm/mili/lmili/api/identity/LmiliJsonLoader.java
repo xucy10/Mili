@@ -155,9 +155,13 @@ public final class LmiliJsonLoader {
                     fun.bm.mili.lmili.api.abi.AbiCapability.parseAll(abiObj.stringList("capabilities")));
         }
         // Mili end - lmili-abi declaration
-
+        // Mili start - fix: 解析资源包专用线程声明（"resourcePack": true）。
+        // 未声明或非布尔值一律按 false 处理（宽容降级，不阻断插件加载）。
+        final Boolean resourcePackValue = obj.bool("resourcePack");
+        final boolean resourcePack = Boolean.TRUE.equals(resourcePackValue);
+        // Mili end
         return new Loaded(id, name, version, publisher, type, parent,
-                deps == null ? List.of() : List.copyOf(deps), trust, delegation, abi);
+                deps == null ? List.of() : List.copyOf(deps), trust, delegation, abi, resourcePack);
     }
 
     /** Lenient variant: returns {@code null} instead of throwing. */
@@ -182,6 +186,7 @@ public final class LmiliJsonLoader {
         private final PluginTrustLevel trust;
         private final SchedulerDelegation delegation;
         private final @org.jetbrains.annotations.Nullable fun.bm.mili.lmili.api.abi.AbiDeclaration abi;
+        private final boolean resourcePack;
 
         Loaded(@NotNull final PluginId id,
                @NotNull final String name,
@@ -192,7 +197,8 @@ public final class LmiliJsonLoader {
                @NotNull final List<String> dependencies,
                @NotNull final PluginTrustLevel trust,
                @NotNull final SchedulerDelegation delegation,
-               @org.jetbrains.annotations.Nullable final fun.bm.mili.lmili.api.abi.AbiDeclaration abi) {
+               @org.jetbrains.annotations.Nullable final fun.bm.mili.lmili.api.abi.AbiDeclaration abi,
+               final boolean resourcePack) {
             this.id = id;
             this.name = name;
             this.version = version;
@@ -203,6 +209,7 @@ public final class LmiliJsonLoader {
             this.trust = trust;
             this.delegation = delegation;
             this.abi = abi;
+            this.resourcePack = resourcePack;
         }
 
         @NotNull public PluginId id() { return id; }
@@ -219,6 +226,8 @@ public final class LmiliJsonLoader {
         /** lmili-abi 声明；未声明时为 null（注册门禁将拒绝该插件）。 */
         @org.jetbrains.annotations.Nullable
         public fun.bm.mili.lmili.api.abi.AbiDeclaration abi() { return abi; }
+        /** 资源包专用线程通道声明；默认 false。 */
+        public boolean resourcePack() { return resourcePack; }
 
         public boolean hasParent() { return parent.isPresent(); }
     }
@@ -261,6 +270,13 @@ public final class LmiliJsonLoader {
                 }
                 return out;
             }
+
+            // Mili start - fix: 布尔字段读取（"resourcePack": true）
+            @Nullable Boolean bool(@NotNull final String key) {
+                final Object v = map.get(key);
+                return v instanceof Boolean b ? b : null;
+            }
+            // Mili end
         }
 
         private static final class Parser {

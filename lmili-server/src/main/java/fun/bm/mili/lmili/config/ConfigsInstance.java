@@ -2,6 +2,7 @@ package fun.bm.mili.lmili.config;
 
 import com.mojang.logging.LogUtils;
 import fun.bm.mili.config.TomlConfigData;
+import fun.bm.mili.lmili.i18n.I18nManager;
 import io.papermc.paper.threadedregions.RegionizedServer;
 import fun.bm.mili.lmili.commands.config.ConfigCommand;
 import fun.bm.mili.lmili.config.flags.*;
@@ -52,6 +53,19 @@ public class ConfigsInstance {
             java.util.Collections.synchronizedMap(new HashMap<>());
     private final Map<String, String[]> suggestionsMap =
             java.util.Collections.synchronizedMap(new HashMap<>());
+    /**
+     * Mili start - fix: 配置键 -> 中文说明（来自 {@code @ConfigInfo(comments)}），
+     * 供生成“全量配置模板”使用（降低上手难度：新用户不必猜有哪些键、怎么填）。
+     */
+    private final Map<String, String> commentMap =
+            java.util.Collections.synchronizedMap(new HashMap<>());
+    /** Mili start - fix: 本次加载中被自动修正的非法配置项诊断（限长保留，供面板/日志查看） */
+    private final List<String> validationIssues =
+            java.util.Collections.synchronizedList(new ArrayList<>());
+    private static final int MAX_VALIDATION_ISSUES = 50;
+    private final java.util.concurrent.atomic.AtomicLong validationResets =
+            new java.util.concurrent.atomic.AtomicLong();
+    // Mili end
     private final List<Runnable> pendingBeforeFinalLoad =
             java.util.Collections.synchronizedList(new ArrayList<>());
     // Mili end
@@ -59,6 +73,17 @@ public class ConfigsInstance {
     // Constants and state flags
     public boolean alreadyInit = false;
     private TomlConfigData configFileInstance;
+
+    /**
+     * Mili start - fix: 配置注释本地化。
+     *
+     * <p>{@code function.language.lang} 切换语言时，配置项注释也要跟着换语言：
+     * 记录上一次写入注释时使用的 locale，本次加载若发现语言变了，就强制刷新注释
+     * （否则 night-config 的 keepComments 语义会让旧语言的注释永远留在文件里）。</p>
+     */
+    private volatile String lastAppliedLocale = null;
+    private volatile boolean commentLanguageRefresh = false;
+    // Mili end
 
     /**
      * Private constructor to create a configuration instance
@@ -242,6 +267,13 @@ public class ConfigsInstance {
         configFileInstance = new TomlConfigData(baseConfigFile);
         configFileInstance.load();
 
+        // Mili start - fix: 先把配置里选择的语言应用起来，再写入配置注释。
+        // 注释在 loadAllModules 中就已写进 TOML，而 LanguageConfig.onLoaded 要到
+        // finalizeLoadConfig 才跑；不提前初始化就会一直用上一个 locale（默认 en_us）
+        // 写注释，用户把语言改成 zh_cn 也不生效。
+        applyConfiguredLocale();
+        // Mili end
+
         try {
             instanceAllModule();
             loadAllModules(keepComments);
@@ -251,6 +283,67 @@ public class ConfigsInstance {
         }
 
         saveConfigs();
+
+        // Mili start - fix: 配置自检（约束校验汇总 + 首次启动导出全量模板）
+        logValidationSummary();
+        if (!alreadyInit) {
+            writeExampleConfigIfMissing();
+        }
+        // Mili end
+    }
+
+    /**
+     * Mili start - fix: 读取并应用配置文件中选择的语言（{@code function.language.lang}）。
+     *
+     * <p>必须在写注释之前调用；同时对比上次写入注释时的 locale，若发生了变化则本次加载
+     * 强制刷新注释（覆盖 keepComments），确保切换语言后配置文件里的注释跟着换。</p>
+     */
+    private void applyConfiguredLocale() {
+        String configured = null;
+        try {
+            final Object value = configFileInstance.get("function.language.lang");
+            if (value instanceof String text && !text.isBlank()) {
+                configured = text.trim();
+            }
+        } catch (Throwable ignored) {
+            // 读不到就沿用当前 locale
+        }
+        try {
+            I18nManager.init(configured == null ? I18nManager.getCurrentLocale() : configured);
+        } catch (Throwable ignored) {
+            // i18n 装配失败时保留现有 locale
+        }
+        final String applied = I18nManager.getCurrentLocale();
+        commentLanguageRefresh = !applied.equals(lastAppliedLocale);
+        lastAppliedLocale = applied;
+    }
+
+    /**
+     * 把 {@code @ConfigInfo} / {@code @ConfigClassInfo} 中的说明文字本地化为当前语言。
+     *
+     * <p>键约定：字段注释为 {@code config.<完整配置键>}，模块（类级）注释为
+     * {@code config.class.<分类>.<模块名>}。仅当当前语言<b>确实收录了该词条</b>时才替换
+     * （{@link I18nManager#getExact}，不走默认英语回退），否则保留注解原文 ——
+     * 这样 zh_cn 等未收录 config 词条的语言仍然是中文说明，不会被英语顶替。</p>
+     *
+     * @param key        配置键（或 {@code config.class.} 前缀的模块注释键）
+     * @param rawComment 注解中的原始说明文字
+     * @return 当前语言下的说明文字
+     */
+    private static String localizeComment(final String key, final String rawComment) {
+        if (rawComment == null || rawComment.isBlank()) {
+            return rawComment;
+        }
+        final String i18nKey = key.startsWith("config.") ? key : "config." + key;
+        try {
+            final String translated = I18nManager.getExact(I18nManager.getCurrentLocale(), i18nKey);
+            if (translated != null && !translated.isBlank()) {
+                return translated;
+            }
+        } catch (Throwable ignored) {
+            // i18n 不可用时保持原文
+        }
+        return rawComment;
     }
 
     /**
@@ -370,7 +463,10 @@ public class ConfigsInstance {
         if (comment == null || comment.isBlank()) {
             String comments0 = configClassInfo.comments();
             if (!comments0.isBlank()) {
-                configFileInstance.setComment(fullConfigBasePath, comments0);
+                // Mili start - fix: 模块（类级）注释同样按配置语言本地化
+                configFileInstance.setComment(fullConfigBasePath,
+                        localizeComment("config.class." + fullConfigBasePath, comments0));
+                // Mili end
             }
         }
     }
@@ -411,6 +507,14 @@ public class ConfigsInstance {
         if (!alreadyInit && !removed) {
             defaultvalueMap.put(fullConfigKeyName, currentValue);
         }
+        // Mili start - fix: 收集该键的说明文字，用于生成全量模板
+        final String fieldComment = configInfo.comments();
+        if (fieldComment != null && !fieldComment.isBlank()) {
+            // Mili start - fix: 模板里写入的注释也按配置语言本地化
+            commentMap.put(fullConfigKeyName, localizeComment(fullConfigKeyName, fieldComment));
+            // Mili end
+        }
+        // Mili end
 
         // Handle missing or removed configurations
         if (!configFileInstance.contains(fullConfigKeyName) || removed) {
@@ -464,7 +568,10 @@ public class ConfigsInstance {
         // Add default value with comments
         final String comments = configInfo.comments();
         if (!comments.isBlank()) {
-            configFileInstance.setComment(fullConfigKeyName, comments);
+            // Mili start - fix: 注释按配置语言本地化
+            configFileInstance.setComment(fullConfigKeyName,
+                    localizeComment(fullConfigKeyName, comments));
+            // Mili end
         }
 
         configFileInstance.add(fullConfigKeyName, currentValue);
@@ -509,7 +616,10 @@ public class ConfigsInstance {
 
                     final String comments = configInfo.comments();
                     if (!comments.isBlank()) {
-                        configFileInstance.setComment(fullConfigKeyName, comments);
+                        // Mili start - fix: 注释按配置语言本地化
+                        configFileInstance.setComment(fullConfigKeyName,
+                                localizeComment(fullConfigKeyName, comments));
+                        // Mili end
                     }
 
                     if (!removed && configFileInstance.get(fullConfigKeyName) != null) {
@@ -549,11 +659,39 @@ public class ConfigsInstance {
             field.set(null, actuallyValue);
         }
 
-        // Handle comments
-        if (!keepComments) {
-            final String comments = configInfo.comments();
-            configFileInstance.setComment(fullConfigKeyName, comments);
+        // Mili start - fix: 取值约束校验（range/choices）——非法值自动改回默认值，
+        // 并留下可读诊断，避免“配置写错但无人察觉”。
+        if (actuallyValue != null && !isValidConfigValue(configInfo, actuallyValue)) {
+            final Object defaultValue = defaultvalueMap.get(fullConfigKeyName);
+            final String issue = "配置项 " + fullConfigKeyName + " 的取值 '" + actuallyValue
+                    + "' 不合法（" + describeConstraint(configInfo) + "），已自动改回默认值 "
+                    + defaultValue;
+            logger.warn("[MiliConfig] {}", issue);
+            validationResets.incrementAndGet();
+            recordValidationIssue(issue);
+            if (!doNotReload && defaultValue != null) {
+                try {
+                    field.set(null, defaultValue);
+                } catch (final IllegalAccessException ignored) {
+                    // 静态字段已由 setAccessible(true) 开放；失败则保留运行时值，仅配置文件被修正
+                }
+                actuallyValue = defaultValue;
+            }
+            if (defaultValue != null) {
+                configFileInstance.set(fullConfigKeyName, defaultValue);
+            }
+            stagedConfigMap.put(fullConfigKeyName, null);
         }
+        // Mili end
+
+        // Handle comments
+        // Mili start - fix: 语言变化时强制刷新注释，否则旧语言的注释会一直留在文件里
+        if (!keepComments || commentLanguageRefresh) {
+            final String comments = configInfo.comments();
+            configFileInstance.setComment(fullConfigKeyName,
+                    localizeComment(fullConfigKeyName, comments));
+        }
+        // Mili end
 
         // Store suggestions for command completion
         if (!alreadyInit) {
@@ -819,6 +957,112 @@ public class ConfigsInstance {
     public void saveConfigs() {
         configFileInstance.save();
     }
+
+    // Mili start - fix: 取值约束校验（range/choices）+ 诊断 + 全量模板导出。
+    // 目标：把"配置写错"从"运行期神秘行为/堆栈"变成"一行可读提示 + 自动修正"。
+
+    /** 判断当前值是否满足 {@code @ConfigInfo} 声明的取值约束。 */
+    private boolean isValidConfigValue(@NotNull ConfigInfo configInfo, @NotNull Object value) {
+        final double[] range = configInfo.range();
+        if (range.length == 2 && value instanceof Number number) {
+            final double d = number.doubleValue();
+            return d >= range[0] && d <= range[1];
+        }
+        final String[] choices = configInfo.choices();
+        if (choices.length > 0 && value instanceof String s) {
+            for (final String choice : choices) {
+                if (choice.equalsIgnoreCase(s)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /** 生成人类可读的约束描述，用于诊断信息。 */
+    private String describeConstraint(@NotNull ConfigInfo configInfo) {
+        final double[] range = configInfo.range();
+        if (range.length == 2) {
+            return "允许范围 " + trim(range[0]) + " ~ " + trim(range[1]);
+        }
+        final String[] choices = configInfo.choices();
+        if (choices.length > 0) {
+            return "允许取值 " + String.join(" / ", choices);
+        }
+        return "取值受限制";
+    }
+
+    private static String trim(final double v) {
+        return (v == Math.rint(v)) ? Long.toString((long) v) : Double.toString(v);
+    }
+
+    private void recordValidationIssue(@NotNull String issue) {
+        if (validationIssues.size() < MAX_VALIDATION_ISSUES) {
+            validationIssues.add(issue);
+        } else if (validationIssues.size() == MAX_VALIDATION_ISSUES) {
+            validationIssues.add("（其余问题已省略，最多记录 " + MAX_VALIDATION_ISSUES + " 条）");
+        }
+    }
+
+    /**
+     * Mili start - fix: 输出本次加载的配置自检汇总。没有发现问题时保持安静（不打扰正常启动日志）。
+     */
+    private void logValidationSummary() {
+        final long resets = validationResets.get();
+        if (resets > 0) {
+            logger.warn("[MiliConfig] {} 个配置项因超出允许范围被自动改回默认值；"
+                    + "请检查上方提示并修正配置文件（{}）", resets, baseConfigFile.getName());
+        }
+    }
+
+    /** 本次加载中被自动修正的问题清单（供诊断/面板使用）。 */
+    @NotNull
+    public List<String> getValidationIssues() {
+        synchronized (validationIssues) {
+            return new ArrayList<>(validationIssues);
+        }
+    }
+
+    /** 被自动修正的配置项数量（供诊断/面板使用）。 */
+    public long getValidationResetCount() {
+        return validationResets.get();
+    }
+
+    /**
+     * Mili start - fix: 首次启动导出一份<b>全量</b>配置模板 {@code <name>_global_config.example.toml}。
+     *
+     * <p>默认配置文件只会写入"当前缺失"的键；老用户的文件缺少新模块的键时无从发现。
+     * 模板按分类列出全部键、默认值与中文说明，用户照着改即可，不必先读源码——
+     * 这是"降低配置难度"最直接的一环。模板只在文件不存在时生成，不会覆盖任何用户内容。</p>
+     */
+    private void writeExampleConfigIfMissing() {
+        final File exampleFile = new File(baseConfigFolder, name + "_global_config.example.toml");
+        if (exampleFile.exists()) {
+            return;
+        }
+        try (TomlConfigData example = new TomlConfigData(exampleFile)) {
+            example.load();
+            synchronized (defaultvalueMap) {
+                for (final Map.Entry<String, Object> entry : defaultvalueMap.entrySet()) {
+                    if (entry.getValue() == null) {
+                        continue;
+                    }
+                    example.add(entry.getKey(), entry.getValue());
+                    final String comment = commentMap.get(entry.getKey());
+                    if (comment != null && !comment.isBlank()) {
+                        example.setComment(entry.getKey(), comment);
+                    }
+                }
+            }
+            example.save();
+            logger.info("[MiliConfig] 已生成配置模板 {}（含全部默认值与说明，仅供参考，可整体复制后修改）",
+                    exampleFile.getName());
+        } catch (Exception e) {
+            logger.warn("[MiliConfig] 生成配置模板失败：{}", e.toString());
+        }
+    }
+    // Mili end
 
     /**
      * Reset configuration by keys array

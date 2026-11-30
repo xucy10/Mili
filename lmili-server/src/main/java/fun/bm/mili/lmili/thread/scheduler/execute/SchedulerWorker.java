@@ -3,6 +3,7 @@ package fun.bm.mili.lmili.thread.scheduler.execute;
 import com.mojang.logging.LogUtils;
 import fun.bm.mili.lmili.thread.scheduler.MiliTickThread;
 import fun.bm.mili.lmili.thread.scheduler.api.RegionTask;
+import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -114,11 +115,41 @@ public final class SchedulerWorker implements Runnable {
                             result.ownerId(), workerId);
                     try {
                         task.onCancel();
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        // Mili start - fix: ownership 违规清理路径上的 onCancel 承担 plugin 侧收尾，
+                        // 失败被吞会让清理泄漏不可见（上层已记 ownership violation，这里补一条留痕）。
+                        LOGGER.warn("[Worker-{}] onCancel failed during ownership violation cleanup", workerId, t);
+                        // Mili end
                     }
                     try {
                         result.release();
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        // Mili start - fix: token 释放失败 = 该 region 槽位泄漏，可能逐步拖垮调度容量；必须留痕。
+                        LOGGER.warn("[Worker-{}] token release failed (possible region slot leak)", workerId, t);
+                        // Mili end
+                    }
+                    tasksExecuted++;
+                    totalExecutionTimeNanos += System.nanoTime() - startNanos;
+                    continue;
+                }
+
+                // Mili start - fix: 任务隔离的最终防线 —— 槽位已绑定到别的线程时，
+                // 说明本任务属于被隔离 region，绝不在此线程执行（污染任务留在原线程，
+                // 后续任务由新建的专属线程接替）。
+                Thread boundThread = result.ownerThread();
+                if (boundThread != null && boundThread != Thread.currentThread()) {
+                    LOGGER.warn("[Worker-{}] Slot owner mismatch (bound={}, current={}) — "
+                                    + "region #{} is isolated, skipping stolen task",
+                            workerId, boundThread.getName(), Thread.currentThread().getName(), regionId);
+                    try {
+                        task.onCancel();
+                    } catch (Throwable t) {
+                        LOGGER.warn("[Worker-{}] onCancel failed during isolation skip", workerId, t);
+                    }
+                    try {
+                        result.release();
+                    } catch (Throwable t) {
+                        LOGGER.warn("[Worker-{}] token release failed during isolation skip", workerId, t);
                     }
                     tasksExecuted++;
                     totalExecutionTimeNanos += System.nanoTime() - startNanos;
@@ -139,12 +170,24 @@ public final class SchedulerWorker implements Runnable {
                         // RISK-01：执行前先把 token ownership 写入当前 worker 线程
                         writeOwnership(result);
                         wroteOwnership = true;
-                        // 普通任务：直接执行，完成后释放 token
-                        task.execute();
+                        // 重建 Folia 区域上下文（若任务携带）；仅在本线程确实绑定时才清除，
+                        // 避免误清任务自身（如 region tick 路径）建立的上下文
+                        final boolean boundFoliaContext = bindFoliaRegionContext(task);
+                        try {
+                            // 普通任务：直接执行，完成后释放 token
+                            task.execute();
+                        } finally {
+                            if (boundFoliaContext) {
+                                clearFoliaRegionContext();
+                            }
+                        }
                     }
-                } catch (Exception e) {
+                } catch (Throwable t) {
+                    // Mili start - fix: 任务执行异常按项目约定提升为 Throwable 捕获，
+                    // 防止 OOM/StackOverflow 等 Error 穿透 worker 循环造成线程静默死亡
                     LOGGER.error("[Worker-{}] Error executing task for region #{}",
-                            workerId, regionId, e);
+                            workerId, regionId, t);
+                    // Mili end
                 } finally {
                     // 释放 token（如果是非阻塞任务；阻塞任务已由 BlockingWorker 释放）
                     if (!task.isBlocking()) {
@@ -158,8 +201,11 @@ public final class SchedulerWorker implements Runnable {
                     totalExecutionTimeNanos += System.nanoTime() - startNanos;
                 }
 
-            } catch (Exception e) {
-                LOGGER.error("[Worker-{}] Unexpected error in worker loop", workerId, e);
+            } catch (Throwable t) {
+                // Mili start - fix: 循环级兜底改为 Throwable —— Error 逃逸出 run()
+                // 会让本 worker 线程直接终止且池不补充（与 UnifiedRuntimeWorker 同约定）
+                LOGGER.error("[Worker-{}] Unexpected error in worker loop", workerId, t);
+                // Mili end
                 LockSupport.parkNanos(1_000_000);
             }
         }
@@ -209,6 +255,54 @@ public final class SchedulerWorker implements Runnable {
             return false; // RISK-12：region 已重新生成，token stale
         }
         return tokenOwner == workerId; // RISK-09：worker ownership 校验
+    }
+
+    /**
+     * 为携带 {@link RegionTask.RegionContext} 的任务在当前 carrier 线程上重建 Folia 区域上下文。
+     *
+     * <p>公共 API（{@code runAt} / {@code forEntity}）提交的区域任务原本只在
+     * {@link MiliTickThread#setRegionOwnership(long, long)} 上写入了 regionId + generation，
+     * 并未建立 Folia 上游所需的 {@code currentTickingRegion} /
+     * {@code currentTickingWorldRegionizedData}。任务体内一旦调用
+     * {@code Level#getCurrentWorldData()}（如 {@code getBlockState}）或触发实体线程检查，
+     * 就会抛 NPE / IllegalStateException。这里按 chunk 坐标从 regioniser 取回真实
+     * {@code ThreadedRegion} 与当前世界的 {@code RegionizedWorldData} 并绑定。</p>
+     *
+     * <p>仅对非阻塞的 carrier 任务生效（阻塞池与全局异步车道不经过此路径）。
+     * chunk 未加载（region == null）时保持无上下文，语义与既有行为一致，仅留告警。</p>
+     */
+    private boolean bindFoliaRegionContext(@NotNull final RegionTask task) {
+        if (!(task.regionContext() instanceof final RegionTask.RegionContext context)) {
+            return false;
+        }
+        if (!(Thread.currentThread() instanceof final MiliTickThread miliThread)) {
+            return false;
+        }
+        final var region = context.level().regioniser.getRegionAtUnsynchronised(context.chunkX(), context.chunkZ());
+        if (region == null) {
+            LOGGER.warn("[Worker-{}] Region context unavailable for chunk ({}, {}) in {}, task runs without Folia context",
+                    workerId, context.chunkX(), context.chunkZ(), context.level().getWorld().getName());
+            return false;
+        }
+        // RegionizedData#get() 依赖当前线程的 currentTickingRegion，必须先建立区域再取世界数据
+        miliThread.setTickingRegion(region, null);
+        final var worldData = context.level().worldRegionData.get();
+        if (worldData == null) {
+            LOGGER.warn("[Worker-{}] WorldRegionData absent for chunk ({}, {}) in {}, task runs without Folia context",
+                    workerId, context.chunkX(), context.chunkZ(), context.level().getWorld().getName());
+            return false;
+        }
+        miliThread.setTickingRegion(region, worldData);
+        return true;
+    }
+
+    /**
+     * 清除 {@link #bindFoliaRegionContext} 绑定的 Folia 区域上下文。
+     */
+    private void clearFoliaRegionContext() {
+        if (Thread.currentThread() instanceof final MiliTickThread miliThread) {
+            miliThread.clearTickingRegion();
+        }
     }
 
     /**

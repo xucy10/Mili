@@ -89,6 +89,28 @@ public class RegionTickPoolConfig implements IConfigModule {
             默认 4000ms。""")
     public static long virtualThreadTimeoutMs = 4000;
 
+    @ConfigInfo(name = "task-isolation-enabled", comments = """
+            是否启用「任务隔离」。当某个 region 的任务连续多轮中慢速/超时，
+            会被判定为污染并新建一条专属线程接管其后续任务；
+            正在执行中的污染任务仍留在原线程跑完，不受打断。
+            用于防止单个超大 region 把全服 TPS 拖垮。默认开启。""")
+    public static boolean taskIsolationEnabled = true;
+
+    @ConfigInfo(name = "task-isolation-slow-ms", comments = """
+            单轮 region tick 耗时超过此值（毫秒）即视为一次「中慢速」样本。
+            与超时同样计入连续污染计数。默认 50ms（一个 tick 周期）。""")
+    public static long taskIsolationSlowMs = 50;
+
+    @ConfigInfo(name = "task-isolation-after-slow-ticks", comments = """
+            同一 region 连续多少次中慢速样本后触发隔离。
+            零完成的轮次会使用更短的阈值（最多 2 次）。默认 3。""")
+    public static int taskIsolationAfterSlowTicks = 3;
+
+    @ConfigInfo(name = "task-isolation-idle-timeout-ms", comments = """
+            隔离线程空闲多久（毫秒）后解绑并退出，让 region 回归全局线程池。
+            防止污染消失后隔离线程长期滞留。默认 30000ms。""")
+    public static long taskIsolationIdleTimeoutMs = 30000;
+
     @ConfigInfo(name = "stats-log-interval", comments = """
             ChunkTickDispatcher 统计日志的输出间隔（tick 数）。
             每执行 N 次 dispatch 输出一次统计信息。

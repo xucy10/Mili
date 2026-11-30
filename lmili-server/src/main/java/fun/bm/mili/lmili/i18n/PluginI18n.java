@@ -213,8 +213,14 @@ public final class PluginI18n {
 
     /**
      * 按 PluginId + 显式 locale + key + 占位符参数取翻译。
+     *
+     * <p><b>Mili 兼容性修正</b>：原名 {@code get(pluginId, locale, key, args...)} 与
+     * {@link #get(PluginId, String, Object...)}（key + 变参）构成重载歧义——当插件写
+     * {@code get(id, key, "a", "b")} 时，javac 会因 String 比 Object 更具体而选择本方法，
+     * 把第 3 个实参当成 locale、第 4 个当成 key，<b>静默返回错误结果</b>。
+     * 故改名为语义明确的 {@code getInLocale}，避免误用；无 locale 参数的常用形态不受影响。</p>
      */
-    public static String get(PluginId pluginId, String locale, String key, Object... args) {
+    public static String getInLocale(PluginId pluginId, String locale, String key, Object... args) {
         String template = get(pluginId, locale, key);
         if (args == null || args.length == 0) {
             return template;

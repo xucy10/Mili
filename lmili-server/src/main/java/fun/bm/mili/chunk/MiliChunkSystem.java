@@ -31,6 +31,13 @@ public final class MiliChunkSystem {
     private static volatile ScheduledExecutorService asyncExecutor;
     private static volatile ChunkPipeline pipeline;
     // Mili end
+
+    // Mili start - fix: 分档慢 tick 日志，避免每 tick 刷屏
+    // <5ms 不打；5~50ms 记 DEBUG；>=50ms（占满一个 tick 预算）才 WARN，且 10s 内最多一条。
+    private static final long SLOW_TICK_DEBUG_NS = 5_000_000L;
+    private static final long SLOW_TICK_WARN_NS = 50_000_000L;
+    private static final long WARN_COOLDOWN_NS = 10_000_000_000L;
+    private static long lastWarnNanos = 0L;
     private static final AsyncChunkProcessor asyncProcessor = new AsyncChunkProcessor();
 
     // Mili start - fix: remove dead counters that are never incremented (always report 0)
@@ -90,6 +97,7 @@ public final class MiliChunkSystem {
                     TimeUnit.MILLISECONDS
             );
 
+            lastWarnNanos = 0L;
             initialized.set(true);
 
             LogUtils.getLogger().info(
@@ -146,9 +154,17 @@ public final class MiliChunkSystem {
         }
 
         long elapsedNanos = System.nanoTime() - startNanos;
-        if (elapsedNanos > 5_000_000L) {
-            LogUtils.getLogger().warn(
-                    "[Mili] Chunk system tick took {}ms", elapsedNanos / 1_000_000L
+        if (elapsedNanos >= SLOW_TICK_WARN_NS) {
+            long now = System.nanoTime();
+            if (now - lastWarnNanos >= WARN_COOLDOWN_NS) {
+                lastWarnNanos = now;
+                LogUtils.getLogger().warn(
+                        "[Mili] Chunk system tick took {}ms", elapsedNanos / 1_000_000.0
+                );
+            }
+        } else if (elapsedNanos >= SLOW_TICK_DEBUG_NS) {
+            LogUtils.getLogger().debug(
+                    "[Mili] Chunk system tick took {}ms", elapsedNanos / 1_000_000.0
             );
         }
     }

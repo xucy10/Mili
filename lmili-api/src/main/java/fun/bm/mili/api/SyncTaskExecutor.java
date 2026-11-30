@@ -9,6 +9,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -48,7 +50,45 @@ public final class SyncTaskExecutor {
 
     private volatile boolean serverOverloaded = false;
 
-    private SyncTaskExecutor() {}
+    // Mili start - fix: watchdog 由「每任务一个平台线程」改为**单个共享调度线程**轮询。
+    // 旧实现在 interruptSensitive 任务中 new Thread(...).start() 并调用
+    // Thread.getAllStackTraces() 遍历全 JVM 线程——并发同步任务多时会瞬间创建大量平台线程
+    // （每个线程默认约 1MB 栈），是底存/线程数的主要增长点。新方案仅 1 个 daemon 线程,
+    // 每 {@link #WATCHDOG_CHECK_INTERVAL_MS}ms 扫描一次活动任务表,代价从 O(任务数×1MB) 降为 O(1)。
+    /** 共享 watchdog 轮询周期（毫秒）。 */
+    private static final long WATCHDOG_CHECK_INTERVAL_MS = 100L;
+
+    private static final ScheduledExecutorService WATCHDOG_SCHEDULER =
+            Executors.newSingleThreadScheduledExecutor((final Runnable r) -> {
+                final Thread t = new Thread(r, "Mili-SyncTask-Watchdog");
+                t.setDaemon(true);
+                return t;
+            });
+    // Mili end
+
+    private SyncTaskExecutor() {
+        // Mili start - fix: 共享 watchdog 定时扫描（异常不得终止调度循环）
+        WATCHDOG_SCHEDULER.scheduleWithFixedDelay(() -> {
+            try {
+                for (final ActiveSyncTask task : activeTasks.values()) {
+                    if (!task.constraints.isInterruptSensitive() || task.interrupted) {
+                        continue;
+                    }
+                    final long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.startTimeNanos);
+                    if (elapsedMs >= task.constraints.timeoutMs()) {
+                        final Thread target = task.thread;
+                        if (target != null && target.isAlive()) {
+                            task.interrupted = true;
+                            target.interrupt();
+                        }
+                    }
+                }
+            } catch (final Throwable ignored) {
+                // 看门狗自身异常不能影响调度循环
+            }
+        }, WATCHDOG_CHECK_INTERVAL_MS, WATCHDOG_CHECK_INTERVAL_MS, TimeUnit.MILLISECONDS);
+        // Mili end
+    }
 
     /**
      * 获取单例实例。
@@ -123,22 +163,16 @@ public final class SyncTaskExecutor {
         Throwable exception = null;
         long startNanos = System.nanoTime();
 
+        // Mili start - fix: 交由共享 watchdog 负责超时中断，不再为每任务新建平台线程
+        activeTask.thread = Thread.currentThread();
+        // Mili end
+
         try {
-            // 如果任务需要中断敏感，启动 watchdog
-            watchdogFuture wf = null;
-            if (constraints.isInterruptSensitive()) {
-                wf = startWatchdog(threadId, constraints.timeoutMs());
-            }
+            result = task.get();
 
-            try {
-                result = task.get();
-
-                // 检查是否被中断
-                if (Thread.interrupted()) {
-                    throw new InterruptedException("Sync task interrupted");
-                }
-            } finally {
-                if (wf != null) wf.cancel();
+            // 检查是否被中断
+            if (Thread.interrupted()) {
+                throw new InterruptedException("Sync task interrupted");
             }
 
             long elapsed = System.nanoTime() - startNanos;
@@ -231,30 +265,7 @@ public final class SyncTaskExecutor {
         CURRENT_ENTITY.set(entity);
     }
 
-    /**
-     * 启动 watchdog 线程，超时后中断任务线程。
-     */
-    private watchdogFuture startWatchdog(long targetThreadId, long timeoutMs) {
-        watchdogFuture wf = new watchdogFuture();
-        Thread watchdog = new Thread(() -> {
-            try {
-                Thread.sleep(timeoutMs);
-                // 超时，中断目标线程
-                for (Thread t : Thread.getAllStackTraces().keySet()) {
-                    if (t.threadId() == targetThreadId && t.isAlive()) {
-                        t.interrupt();
-                        break;
-                    }
-                }
-            } catch (InterruptedException ignored) {
-                // watchdog 被取消
-            }
-        }, "SyncTask-Watchdog-" + targetThreadId);
-        watchdog.setDaemon(true);
-        watchdog.start();
-        wf.watchdogThread = watchdog;
-        return wf;
-    }
+    // Mili start - fix: 已移除 per-task watchdog 平台线程与 getAllStackTraces 遍历
 
     private void recordAuditLog(@NotNull PluginId owner,
                                  @NotNull SyncTaskConstraints constraints,
@@ -277,18 +288,6 @@ public final class SyncTaskExecutor {
     }
 
     /**
-     * Watchdog 句柄。
-     */
-    private static final class watchdogFuture {
-        Thread watchdogThread;
-        void cancel() {
-            if (watchdogThread != null) {
-                watchdogThread.interrupt();
-            }
-        }
-    }
-
-    /**
      * 活动的同步任务。
      */
     private static final class ActiveSyncTask {
@@ -296,6 +295,11 @@ public final class SyncTaskExecutor {
         final PluginId owner;
         final SyncTaskConstraints constraints;
         final long startTimeNanos;
+
+        // Mili start - fix: 供共享 watchdog 定位并中断超时任务
+        volatile Thread thread;
+        volatile boolean interrupted;
+        // Mili end
 
         ActiveSyncTask(long threadId, PluginId owner, SyncTaskConstraints constraints) {
             this.threadId = threadId;

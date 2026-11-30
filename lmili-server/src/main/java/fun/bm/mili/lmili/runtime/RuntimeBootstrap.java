@@ -102,7 +102,9 @@ public final class RuntimeBootstrap {
                         // 把 Bukkit locale（zh_cn / en_us / zh-CN）转成 properties 文件名（zh_cn）
                         String norm = playerLocale.toLowerCase(java.util.Locale.ROOT).replace('-', '_');
                         // 优先 player locale，否则 current
-                        return PluginI18n.get(id, norm, key, args == null ? new Object[0] : args);
+                        // Mili start - fix: 显式 locale 形态已改名为 getInLocale，避免与「key + 变参」重载歧义
+                        return PluginI18n.getInLocale(id, norm, key, args == null ? new Object[0] : args);
+                        // Mili end
                     }
                     @Override public void registerProps(PluginId id, String locale, java.util.Properties props) {
                         PluginI18n.registerTranslations(id, locale, props);
@@ -161,15 +163,6 @@ public final class RuntimeBootstrap {
                 LOGGER.warn("[RuntimeBootstrap] identity→bus wire failed", t);
             }
 
-            // Mili start - lmili-abi: 高权限通道（客户端位置感知 / 预测性调度 / 区块预加载）
-            // 仅对声明了 lmili-abi 且授予 ADMIN 的插件开放（见 PluginIdentityBootstrap）。
-            try {
-                fun.bm.mili.lmili.abi.HighPrivilegeAbiImpl.install();
-            } catch (Throwable t) {
-                LOGGER.warn("[RuntimeBootstrap] lmili-abi install failed", t);
-            }
-            // Mili end
-
             LOGGER.info("[RuntimeBootstrap] observability primitives installed (capture / threading / JMX / MetricsRegistry / lifecycle bus)");
         } catch (Throwable t) {
             LOGGER.warn("[RuntimeBootstrap] observability install failed", t);
@@ -206,6 +199,24 @@ public final class RuntimeBootstrap {
             try {
                 for (fun.bm.mili.lmili.api.identity.PluginIdentity p : mgr.getAll()) {
                     final PluginId id = p.id();
+                    // Mili start - fix: 接入 ResourceQuota.verifyAccounting() 周期校验。
+                    // 该方法此前只有定义、无任何调用方（Javadoc 明示"用于周期性检查"），
+                    // 配额记账一旦漏减/错减将永远无法暴露。这里复用现有 30s reconcile
+                    // 线程做轻量核对（几次 AtomicLong 读），不一致即 error 报告；
+                    // 校验本身包在 try 内，任何异常只影响日志、不阻断 reconcile（§6.2 fail-safe）。
+                    try {
+                        final fun.bm.mili.lmili.api.identity.PluginRuntimeContext quotaCtx =
+                                fun.bm.mili.lmili.api.identity.PluginRuntimeContext.forPluginId(id);
+                        if (quotaCtx != null && quotaCtx.resourceQuota() != null
+                                && !quotaCtx.resourceQuota().verifyAccounting()) {
+                            LOGGER.error("[RuntimeBootstrap] ResourceQuota accounting INCONSISTENT for plugin {}"
+                                    + " (submitted != running+queued+completed+cancelled) — task accounting leak detected",
+                                    id.value());
+                        }
+                    } catch (Throwable t) {
+                        LOGGER.warn("[RuntimeBootstrap] quota verify failed for {}", id.value(), t);
+                    }
+                    // Mili end
                     if (!known.contains(id)) {
                         known.add(id);
                         lastSeen.put(id, p.status());
@@ -229,6 +240,15 @@ public final class RuntimeBootstrap {
             } catch (Throwable t) {
                 // §6.2 fail-safe
             }
+
+            // Mili start - lmili-abi: 高权限通道（客户端位置感知 / 预测性调度 / 区块预加载）
+            // 仅对声明了 lmili-abi 且授予 ADMIN 的插件开放（见 PluginIdentityBootstrap）。
+            try {
+                fun.bm.mili.lmili.abi.HighPrivilegeAbiImpl.install();
+            } catch (Throwable t) {
+                LOGGER.warn("[RuntimeBootstrap] lmili-abi install failed", t);
+            }
+            // Mili end
         }, 5, 30, java.util.concurrent.TimeUnit.SECONDS);
     }
 

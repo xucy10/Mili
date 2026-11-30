@@ -48,6 +48,14 @@ public final class TickMonitorHook {
     /** 上一次 tick 耗时 */
     private volatile long lastTickDurationNanos;
 
+    /**
+     * 最近一次全局 tick 开始的纳秒时间戳（0 = 尚未观测到）。
+     *
+     * <p>由 {@link #onGlobalTickStart()} 在全局 tick 路径上写入，用于推导相邻两次
+     * 全局 tick 的墙钟间隔。</p>
+     */
+    private volatile long lastGlobalTickStartNanos;
+
     /** 监控状态 */
     private final AtomicBoolean monitoring = new AtomicBoolean(false);
 
@@ -100,26 +108,58 @@ public final class TickMonitorHook {
     }
 
     /**
-     * Tick 结束时调用。
+     * 全局 tick 开始时调用 —— TPS 稳定器统计的<b>唯一</b>真实喂入点。
+     *
+     * <p><b>为什么用「相邻两次全局 tick 的墙钟间隔」而不是 tick 内部 busy 时间</b>：
+     * {@link TPSStabilizer} 的 PI 控制器按 {@code actualTps = 1e9 / tickDurationNanos}
+     * 与 {@link TPSStabilizer#TARGET_TPS}（20）比较，{@link #updateCatchupTarget}、
+     * 「连续超时」判定也都以 {@link TPSStabilizer#TARGET_TICK_NANOS}（50ms）为基准。
+     * 若喂入全局 tick 内部耗时（通常远小于 1ms），actualTps 会被放大到几百并撞上 200 上限，
+     * 误差恒为负、积分项直接饱和到下限，预算被无条件拉高，降级/追赶判定全部失真。
+     * 墙钟间隔与 {@link fun.bm.mili.utils.performance.RealTpsSampler} 的口径
+     * （TPS = 窗口内 tick 数 / 经过秒数）完全一致，两条统计线才能互相印证。</p>
+     *
+     * <p>Mili 接入：此前本类没有任何调用点，{@code TPSStabilizer} 的历史缓冲永远为空，
+     * {@code /tpsstability} 的平均/P99 Tick、总 Tick、降级计数恒为 0（见 MiliTickRegionScheduler）。</p>
+     */
+    public void onGlobalTickStart() {
+        if (!monitoring.get()) return;
+
+        final long now = System.nanoTime();
+        final long prev = this.lastGlobalTickStartNanos;
+        this.lastGlobalTickStartNanos = now;
+        if (prev == 0L || now <= prev) {
+            return;
+        }
+
+        final long intervalNanos = now - prev;
+        lastTickDurationNanos = intervalNanos;
+
+        // 报告给 TPS 稳定器（PI 控制器更新 + 历史缓冲）
+        TPSStabilizer.getInstance().recordTickDuration(intervalNanos);
+
+        // 更新追赶目标
+        updateCatchupTarget(intervalNanos);
+
+        // 检查是否超过目标时间
+        final long targetNanos = TPSStabilizer.TARGET_TICK_NANOS;
+        if (intervalNanos > targetNanos) {
+            LOGGER.debug("[TickMonitorHook] Tick 超时: {}ms (目标 {}ms, 实际 TPS {})",
+                    intervalNanos / 1_000_000, targetNanos / 1_000_000,
+                    String.format("%.2f", 1_000_000_000.0 / intervalNanos));
+        }
+    }
+
+    /**
+     * Tick 结束时调用 —— 仅测量 tick 内部 busy 时间（探针语义）。
+     *
+     * <p><b>不要</b>把这里的耗时代入 TPS 口径：它通常远小于 1ms，与 50ms 基准不在同一量纲，
+     * 会让 PI 控制器的误差项恒为负、积分饱和。调度器侧统计统一走
+     * {@link #onGlobalTickStart()}。</p>
      */
     public void onTickEnd() {
         if (!monitoring.get()) return;
-        long duration = System.nanoTime() - currentTickStartTime;
-        lastTickDurationNanos = duration;
-
-        // 报告给 TPS 稳定器（PI 控制器更新）
-        TPSStabilizer.getInstance().recordTickDuration(duration);
-
-        // 更新追赶目标
-        updateCatchupTarget(duration);
-
-        // 检查是否超过目标时间
-        long targetNanos = TPSStabilizer.TARGET_TICK_NANOS;
-        if (duration > targetNanos) {
-            double actualTps = 1_000_000_000.0 / duration;
-            LOGGER.debug("[TickMonitorHook] Tick 超时: {}ms (目标 {}ms, 实际 TPS {:.2f})",
-                    duration / 1_000_000, targetNanos / 1_000_000, actualTps);
-        }
+        lastTickDurationNanos = System.nanoTime() - currentTickStartTime;
     }
 
     /**
@@ -313,5 +353,6 @@ public final class TickMonitorHook {
         catchupDebtNanos = 0;
         lastCatchupAdjustment = System.nanoTime();
         catchupTargetNanos = TPSStabilizer.TARGET_TICK_NANOS;
+        lastGlobalTickStartNanos = 0L;
     }
 }

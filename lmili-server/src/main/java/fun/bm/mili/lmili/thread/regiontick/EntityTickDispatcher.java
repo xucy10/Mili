@@ -113,6 +113,17 @@ public final class EntityTickDispatcher {
             }
         }
 
+        // ─── Layer 4c：Nexus 区块需求预测（保守预取，需订阅） ─────────────
+        // 复用同一 moonrise$loadChunksAsync 路径；未订阅玩家零开销。
+        if (fun.bm.mili.nexus.chunk.NexusChunkIntelligenceHooks.isPredictionRunning()) {
+            try {
+                fun.bm.mili.nexus.chunk.NexusChunkIntelligenceHooks.onRegionTick(
+                        level, regionizedWorldData, context);
+            } catch (Throwable t) {
+                LOGGER.warn("[EntityTickDispatcher] Nexus chunk prediction failed: {}", t.getMessage());
+            }
+        }
+
         // ─── Layer 5：实体优先级调度器（懒初始化） ───────────────────────────
         final boolean priorityEnabled = EntityTickPerformanceConfig.tickPriorityByDistance;
         final EntityPriorityScheduler priorityScheduler = priorityEnabled
@@ -267,30 +278,38 @@ public final class EntityTickDispatcher {
                                        final java.util.function.Consumer<Entity> tickAction) {
         final fun.bm.mili.lmili.thread.runtime.entity.EntityDependencyGraph graph =
                 new fun.bm.mili.lmili.thread.runtime.entity.EntityDependencyGraph();
-        final java.util.Map<Long, Entity> byId = new java.util.HashMap<>(entities.length * 2);
-        for (Entity entity : entities) {
+        // Mili start - perf: 原实现用 HashMap<Long,Entity>（每个 entry 两个包装对象），
+        // 且每 tick 一个实体都要 O(n) 反查数组下标，整体 O(n²)/region/tick；
+        // entityDependencyOrder 默认为 true，属生产热路径。改为 fastutil 原始类型映射
+        // + id→下标直达，复杂度降为 O(n)，语义不变。
+        final it.unimi.dsi.fastutil.longs.Long2ObjectMap<Entity> byId =
+                new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>(entities.length * 2);
+        final it.unimi.dsi.fastutil.longs.Long2IntMap idToIndex =
+                new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(entities.length * 2);
+        idToIndex.defaultReturnValue(-1);
+        for (int i = 0; i < entities.length; i++) {
+            final Entity entity = entities[i];
             if (entity.isRemoved()) continue;
-            byId.put((long) entity.getId(), entity);
+            final long id = entity.getId();
+            byId.put(id, entity);
+            idToIndex.put(id, i);
             final Entity vehicle = entity.getVehicle();
             if (vehicle != null && !vehicle.isRemoved()) {
                 // 乘客依赖载具：拓扑序保证载具先被 tick
-                graph.addDependency((long) entity.getId(), (long) vehicle.getId());
+                graph.addDependency(id, vehicle.getId());
             }
         }
 
-        final java.util.List<Long> ordered = graph.topologicalSort(byId.keySet());
-        boolean[] ticked = new boolean[entities.length];
-        for (Long entityId : ordered) {
-            final Entity entity = byId.get(entityId);
-            if (entity == null) continue;
-            tickAction.accept(entity);
-            for (int i = 0; i < entities.length; i++) {
-                if (entities[i] == entity) {
-                    ticked[i] = true;
-                    break;
-                }
-            }
+        final it.unimi.dsi.fastutil.longs.LongList ordered =
+                graph.topologicalSortPrimitive(byId.keySet());
+        final boolean[] ticked = new boolean[entities.length];
+        for (int oi = 0, on = ordered.size(); oi < on; oi++) {
+            final int index = idToIndex.get(ordered.getLong(oi));
+            if (index < 0) continue;
+            tickAction.accept(entities[index]);
+            ticked[index] = true;
         }
+        // Mili end
         // Kahn 环兜底：拓扑排序省略的实体（互相骑乘等环）按原顺序补 tick
         for (int i = 0; i < entities.length; i++) {
             if (!ticked[i]) {

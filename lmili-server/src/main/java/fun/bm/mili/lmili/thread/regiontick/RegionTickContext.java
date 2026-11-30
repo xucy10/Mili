@@ -1,6 +1,7 @@
 package fun.bm.mili.lmili.thread.regiontick;
 
 import com.mojang.logging.LogUtils;
+import fun.bm.mili.config.modules.experiment.RegionTickPoolConfig;
 import fun.bm.mili.lmili.thread.runtime.generation.TickGeneration;
 import io.papermc.paper.threadedregions.TickRegions;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -94,6 +95,14 @@ public final class RegionTickContext {
     private volatile long tickStartNanos;
     private volatile long lastTickDurationNanos;
 
+    /**
+     * Mili start - fix: 上一轮 tick 是否「零完成」（expected &gt; 0 且 completed == 0）。
+     *
+     * <p>由 {@link #endTick()} 在终结 generation 时采样，供 ChunkTickDispatcher
+     * 判定污染并触发任务隔离。死亡循环的典型特征就是连续多轮零完成。</p>
+     */
+    private volatile boolean lastTickZeroCompletion;
+
     // ---- P1-2（§7）：cleanupStaleContexts 多因子判定所需的生命周期时间戳与关闭标记 ----
     /** context 创建时间戳（纳秒，System.nanoTime 基准）。 */
     private final long createdAtNanos = System.nanoTime();
@@ -117,8 +126,19 @@ public final class RegionTickContext {
     private final LongAdder totalLateCompletions = new LongAdder();
     private final LongAdder totalTimeouts = new LongAdder();
 
-    // 超时配置
-    private static final long AWAIT_TIMEOUT_MS = 4000; // 4秒，留1秒给 watchdog
+    /**
+     * Mili start - fix: 完成等待超时预算（毫秒）。
+     *
+     * <p>此前硬编码 4000ms，而 tick 周期只有 50ms —— 一个 region 一旦卡住就会
+     * 独占 carrier 4 秒，是「单个大 region 拖垮全局」的重要放大器。现改为读取
+     * {@code region_tick_pool.virtual-thread-timeout-ms}（热重载可立即生效），
+     * 让运维能把预算压到远小于一个 tick 周期的水平。</p>
+     */
+    private static long awaitTimeoutMillis() {
+        return Math.max(1L, RegionTickPoolConfig.virtualThreadTimeoutMs);
+    }
+
+    /** 慢 tick 告警阈值（毫秒）——仅用于日志，不参与控制流。 */
     private static final long SLOW_TICK_WARNING_MS = 50;
 
     public RegionTickContext(
@@ -350,7 +370,7 @@ public final class RegionTickContext {
 
         try {
             // 等待 latch，但同时检查 completedSlices 以避免旧任务错误 countDown
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(AWAIT_TIMEOUT_MS);
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(awaitTimeoutMillis());
             while (System.nanoTime() < deadline) {
                 TickGeneration current = currentGeneration.get();
                 if (current != null && current.allTasksCompleted()) {
@@ -431,6 +451,11 @@ public final class RegionTickContext {
             return;
         }
         this.previousGeneration = gen;
+
+        // Mili start - fix: 采样本轮是否零完成（在 generation 被终结前读取计数）
+        this.lastTickZeroCompletion = gen.expectedTasks() > 0
+                && gen.completedTasks() == 0
+                && !gen.allTasksCompleted();
 
         long elapsed = System.nanoTime() - this.tickStartNanos;
         this.lastTickDurationNanos = elapsed;
@@ -578,6 +603,11 @@ public final class RegionTickContext {
 
     public long getLastTickDurationNanos() { return this.lastTickDurationNanos; }
     public long getLastTickDurationMs() { return this.lastTickDurationNanos / 1_000_000; }
+
+    /**
+     * Mili start - fix: 上一轮 tick 是否零完成。
+     */
+    public boolean isLastTickZeroCompletion() { return this.lastTickZeroCompletion; }
     public long getTotalTicksCompleted() { return this.totalTicksCompleted.sum(); }
     public long getTotalSkippedTicks() { return this.totalSkippedTicks.sum(); }
     public long getTotalTickTimeNanos() { return this.totalTickTimeNanos.sum(); }

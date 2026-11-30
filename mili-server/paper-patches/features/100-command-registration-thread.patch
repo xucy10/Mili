@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mili Dev <dev@localhost>
+Date: Mon, 01 Jan 2026 00:00:00 +0800
+Subject: [PATCH] Mili: route plugin command registration through the unified scheduler dispatch channel (sync LMili 100)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+插件命令注册改走 CommandRegistrationDispatcher：调度器未就绪时排队，就绪后由全局 tick 线程
+串行派发，避免插件加载早于调度器时指令树并发修改异常。
+
+---
+
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperPluginInstanceManager.java
+@@ -178,7 +178,13 @@
+             List<Command> bukkitCommands = PluginCommandYamlParser.parse(plugin);
+ 
+             if (!bukkitCommands.isEmpty()) {
+-                this.commandMap.registerAll(plugin.getPluginMeta().getName(), bukkitCommands);
++                // Mili start - fix: 插件命令注册不再在 enable 现场同步执行，而是交给
++                // LMili 的指令注册通道派发：调度器未就绪时只排队（等就绪信号统一 flush），
++                // 就绪后投到全局 tick 线程串行执行，避免"插件加载早于调度器"导致的
++                // 指令树并发修改异常。插件侧调用方式不变（仍是 commandMap.registerAll）。
++                fun.bm.mili.lmili.thread.command.CommandRegistrationDispatcher.enqueue(
++                        plugin, this.commandMap, plugin.getPluginMeta().getName(), bukkitCommands);
++                // Mili end
+             }
+         }
+ 

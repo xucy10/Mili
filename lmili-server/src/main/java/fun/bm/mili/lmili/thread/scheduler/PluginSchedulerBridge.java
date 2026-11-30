@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Bridge between the LMili Plugin Identity system and the Mili scheduler.
@@ -61,6 +62,16 @@ public final class PluginSchedulerBridge {
         if (SCHEDULER != null) return;
         SCHEDULER = scheduler;
         LOGGER.info("[PluginSchedulerBridge] Initialised");
+
+        // Mili start - fix: 统一调度就绪 —— 派发启动期积压的插件指令注册。
+        // 在此之前 enable 的插件其命令注册只排队不执行（见 CommandRegistrationDispatcher），
+        // 此处是"可以安全在全局 tick 线程串行注册"的信号点；失败仅降级不阻断启动。
+        try {
+            fun.bm.mili.lmili.thread.command.CommandRegistrationDispatcher.onSchedulerReady();
+        } catch (final Throwable t) {
+            LOGGER.warn("[PluginSchedulerBridge] command registration flush failed", t);
+        }
+        // Mili end
     }
 
     /** @return true after {@link #init} has been called. */
@@ -125,6 +136,68 @@ public final class PluginSchedulerBridge {
     }
 
     /**
+     * Submit a delayed {@link RegionTask} tracked under the given owner.
+     *
+     * <p>Mili start - fix: 新增真实延迟提交路径。此前公共 API 的延迟任务只能
+     * 靠 {@code runAsync + sleep} 模拟，无法取消、不受插件禁用联锁，且白占线程。
+     * 本方法复用与 {@link #submit} 相同的 lifecycle 准入、配额与追踪语义，
+     * 仅将提交动作换为 {@link MiliScheduler#scheduleDelayed}。</p>
+     *
+     * @param owner the submitting plugin's id
+     * @param task  the raw region task
+     * @param delay 延迟时间
+     * @param unit  时间单位
+     * @return 任务句柄（到期前可取消）
+     * @throws SecurityException if the owner is not allowed to schedule
+     * @throws IllegalStateException if the bridge has not been initialised
+     */
+    @NotNull
+    public static TaskHandle submitDelayed(@NotNull final PluginId owner,
+                                           @NotNull final RegionTask task,
+                                           final long delay,
+                                           @NotNull final TimeUnit unit) {
+        final MiliScheduler sched = SCHEDULER;
+        if (sched == null) {
+            throw new IllegalStateException(
+                    "PluginSchedulerBridge not initialised");
+        }
+
+        // 1. Lifecycle admission check（与 submit 一致）
+        if (!owner.equals(LMili.SYSTEM_OWNER_ID)) {
+            final PluginIdentityManager mgr = LMili.getPluginIdentityManager();
+            final PluginStatus status = mgr.getStatus(owner).orElse(null);
+            if (status == null || !status.canSchedule()) {
+                final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
+                if (ctx != null) {
+                    ctx.observability().recordPermissionDenied();
+                }
+                throw new SecurityException(
+                        "Plugin " + owner.value() + " (status=" + status
+                                + ") cannot submit scheduler tasks");
+            }
+
+            // 2. Quota admission
+            final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
+            if (ctx != null) {
+                ctx.requireScheduleSlot();
+                ctx.observability().recordSchedulerRequest();
+                ctx.resourceQuota().onTaskSubmit();
+            }
+        }
+
+        // 3. Wrap with owner-stamped execution context
+        final RegionTask stamped = ownerStamped(owner, task);
+
+        // 4. 提交到权威调度器的真实延迟队列（到期前可取消，取消触发 recordTerminal）
+        final TaskHandle handle = sched.scheduleDelayed(stamped, delay, unit);
+
+        // 5. Track the handle; remove from tracking on completion
+        trackHandle(owner, handle);
+
+        return handle;
+    }
+
+    /**
      * Submit an entity task tracked under the given owner.
      *
      * @param owner the submitting plugin's id
@@ -157,6 +230,10 @@ public final class PluginSchedulerBridge {
             }
             final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
             if (ctx != null) {
+                // Mili start - fix: 补齐与 submit/submitDelayed 一致的并发槽位准入，
+                // 此前实体任务绕过了 requireScheduleSlot()，配额可被实体路径穿透
+                ctx.requireScheduleSlot();
+                // Mili end
                 ctx.observability().recordSchedulerRequest();
                 ctx.resourceQuota().onTaskSubmit();
             }
@@ -243,12 +320,25 @@ public final class PluginSchedulerBridge {
                 disablePlugin(tracked);
                 TASKS_BY_OWNER.remove(tracked);
                 PluginRuntimeContext.unregisterForPluginId(tracked);
+                // Mili start - fix: addon 的遗留调度任务追踪也要一并清理
+                BukkitSchedulerBridge.onPluginUnloaded(tracked);
+                // Mili end
                 LOGGER.info("[PluginSchedulerBridge] Cascaded unload to addon {}", tracked.value());
             }
         }
 
         // Clean up the runtime context index
         PluginRuntimeContext.unregisterForPluginId(owner);
+
+        // Mili start - fix: 遗留 Bukkit 调度器桥接（BukkitSchedulerBridge）的任务追踪表
+        // 独立于 TASKS_BY_OWNER；不清理会在插件热重载/频繁装卸时持续累积（每个未完成任务
+        // 一个条目）。这里连同 addon 子插件一并清理，语义与上方级联一致。
+        final int legacyCleaned = BukkitSchedulerBridge.onPluginUnloaded(owner);
+        if (legacyCleaned > 0) {
+            LOGGER.info("[PluginSchedulerBridge] Cleaned {} legacy scheduler track(s) for {}",
+                    legacyCleaned, owner.value());
+        }
+        // Mili end
 
         LOGGER.info("[PluginSchedulerBridge] Unloaded {}", owner.value());
     }
@@ -392,6 +482,9 @@ public final class PluginSchedulerBridge {
 
             @Override
             public long timeoutMillis() { return task.timeoutMillis(); }
+
+            @Override
+            public @Nullable RegionTask.RegionContext regionContext() { return task.regionContext(); }
 
             @Override
             public @NotNull String name() {

@@ -95,6 +95,7 @@ final class BuiltInComponents {
         registerObservability(coordinator);
         registerPerformance(coordinator);
         registerNetwork(coordinator);
+        registerNexus(coordinator);
     }
 
     // ================= tasks =================
@@ -502,5 +503,18 @@ final class BuiltInComponents {
                 LOGGER.info("[Coordinator] observability component ready");
             }
         });
+    }
+
+    // ================= nexus =================
+
+    /**
+     * Nexus 组件 —— 服务端—客户端协同基础设施（自定义负载通道 lmili:nexus）。
+     *
+     * <p>依赖 {@code tasks}（HubTaskScheduler）承载计算任务与超时看门狗；
+     * 关闭时由协调器逆序调用 {@code onStop}，保证会话在调度器关闭前被清理。
+     * 配置 {@code nexus.enabled=false} 时装配但不启动（fail-safe，不阻断服务器）。
+     */
+    private static void registerNexus(final MiliCoordinator coordinator) {
+        coordinator.register(new fun.bm.mili.nexus.server.NexusComponent());
     }
 }

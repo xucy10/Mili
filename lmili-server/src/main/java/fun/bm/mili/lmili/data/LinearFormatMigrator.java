@@ -73,6 +73,10 @@ public class LinearFormatMigrator {
         final Path tmpFilePath = Path.of(mainFile + ".tmp");
         final boolean[] syncedBuckets = new boolean[BUCKET_COUNT];
         final long[] newPositionTable = new long[BUCKET_COUNT];
+        // Mili start - fix: 每个被处理的 bucket 在快照前的写入计数；结束时据此判断
+        // 同步期间是否又发生写入，决定是否允许清除 dirty（详见下方清理循环）。
+        final long[] snapshotWriteCounts = new long[BUCKET_COUNT];
+        // Mili end
 
         // note: there is no necessary hold the write lock for this stuff
         // as the truly write operations only happens on replacing the master file (see the file move call below this hunk)
@@ -135,6 +139,9 @@ public class LinearFormatMigrator {
                     final boolean isBucketDirty = this.file.isBucketDirty(bucketIndex);
 
                     if (isBucketDirty) {
+                        // Mili start - fix: 捕获写入计数，作为本次快照的“版本”
+                        snapshotWriteCounts[bucketIndex] = this.file.getBucketWriteCount(bucketIndex);
+                        // Mili end
                         final int baseChunk = bucketIndex << BUCKET_SHIFT;
                         final ByteArrayOutputStream rawBuf = new ByteArrayOutputStream();
                         final DataOutputStream rawOut = new DataOutputStream(rawBuf);
@@ -254,11 +261,15 @@ public class LinearFormatMigrator {
             this.masterFileLock.writeLock().unlock();
         }
 
+        // Mili start - fix: 仅当“快照之后没有新写入”时才清除 dirty。
+        // 若同步期间该 bucket 又被写入（计数变化），保留 dirty，下一次同步会重新从 swap
+        // 读取最新数据；否则并发写入的数据会被非 dirty 分支从旧 master 照抄而永久丢失。
         for (int i = 0; i < syncedBuckets.length; i++) {
-            if (syncedBuckets[i]) {
+            if (syncedBuckets[i] && this.file.getBucketWriteCount(i) == snapshotWriteCounts[i]) {
                 this.file.markAsNotDirty(i);
             }
         }
+        // Mili end
     }
 
     /**
@@ -448,7 +459,9 @@ public class LinearFormatMigrator {
                             final int targetBucketIndex = chunkIndex >> BUCKET_SHIFT;
                             final OptimizedLinearRegionFile.Bucket bucket = this.file.getBuckets()[targetBucketIndex];
 
-                            bucket.dirty = true;
+                            // Mili start - fix: 经 markBucketDirty 递增写入计数，保持与运行时写入路径一致
+                            this.file.markBucketDirty(targetBucketIndex);
+                            // Mili end
 
                             synchronized (bucket.lock) {
                                 bucket.loaded = true;
@@ -505,7 +518,9 @@ public class LinearFormatMigrator {
                         bucket.loaded = true;
                     }
 
-                    bucket.dirty = true;
+                    // Mili start - fix: 经 markBucketDirty 递增写入计数，保持与运行时写入路径一致
+                    this.file.markBucketDirty(bucketIndex);
+                    // Mili end
 
                     this.file.writeChunkDataRaw(index, sectorDataNioBuffer, false);
                 }
@@ -558,7 +573,9 @@ public class LinearFormatMigrator {
                     final int bucketIndex = i >> BUCKET_SHIFT;
                     final OptimizedLinearRegionFile.Bucket bucket = this.file.getBuckets()[bucketIndex];
 
-                    bucket.dirty = true;
+                    // Mili start - fix: 经 markBucketDirty 递增写入计数，保持与运行时写入路径一致
+                    this.file.markBucketDirty(bucketIndex);
+                    // Mili end
 
                     this.file.writeChunk(x, z, chunkDataNioBuffer);
 

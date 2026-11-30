@@ -199,6 +199,25 @@ public final class I18nManager {
     }
 
     /**
+     * 仅在<b>指定 locale</b> 的翻译表中查找，不做默认语言回退。
+     *
+     * <p>用于「配置注释按所选语言切换」这类必须精确命中的场景：命中则返回译文，
+     * 未命中返回 {@code null}（调用方回退到注解原文），避免默认英语词条把其他语言
+     * 的注释“抢”走。</p>
+     *
+     * @param locale 语言代码（大小写不敏感）
+     * @param key    翻译键
+     * @return 译文；该 locale 未加载或未收录该键时返回 {@code null}
+     */
+    public static String getExact(final String locale, final String key) {
+        if (locale == null || key == null) {
+            return null;
+        }
+        final Map<String, String> map = translations.get(locale.toLowerCase(Locale.ROOT));
+        return map == null ? null : map.get(key);
+    }
+
+    /**
      * 检查是否有指定键的翻译。
      */
     public static boolean has(String key) {

@@ -54,13 +54,27 @@ public final class LMiliRegionNodeScheduler {
      */
     public void onRegionDestroyed(long regionId) {
         this.regionHandles.remove(regionId);
-        this.crossRegionPending.remove(regionId);
+        // Mili start - fix (C6): 此前直接 remove 且无任何痕迹，等于静默丢弃未执行的 DAG 节点。
+        // 与 unregisterRegionHandle 同口径：计数 + WARN，使“任务丢失”可观测。
+        ConcurrentLinkedQueue<PendingNodeTask> removed = this.crossRegionPending.remove(regionId);
+        if (removed != null && !removed.isEmpty()) {
+            LOGGER.warn("[LMiliRegionNodeScheduler] {} pending tasks discarded for destroyed region #{}",
+                    removed.size(), regionId);
+            totalCrossRegionTimeouts.addAndGet(removed.size());
+            droppedPendingNodes.addAndGet(removed.size());
+        }
+        // Mili end
     }
 
     /** 统计指标 */
     private final AtomicLong totalCrossRegionDispatches = new AtomicLong();
     private final AtomicLong totalCrossRegionExecutions = new AtomicLong();
     private final AtomicLong totalCrossRegionTimeouts = new AtomicLong();
+
+    // Mili start - fix (C6): 队列满 / region 销毁两条丢弃路径各自独立计数，
+    // 不再复用 “timeouts” 这一含混口径。
+    /** 因队列满而被丢弃的节点数。 */
+    private final AtomicLong droppedPendingNodes = new AtomicLong();
 
     /** 配置 */
     private volatile long taskTimeoutMs = 5000; // 默认 5 秒超时
@@ -133,6 +147,7 @@ public final class LMiliRegionNodeScheduler {
 
         if (queue.size() >= maxPendingTasksPerRegion) {
             totalCrossRegionTimeouts.incrementAndGet();
+            droppedPendingNodes.incrementAndGet();
             LOGGER.warn("[LMiliRegionNodeScheduler] Pending queue full for region #{}, dropping node {}",
                     nodeRegionId, nodeId);
             return;
@@ -169,8 +184,10 @@ public final class LMiliRegionNodeScheduler {
         try {
             // 使用系统调度器执行跨 region 任务
             UnifiedSchedulerAPI.forSystem().runAsync(() -> drainPending(regionId));
-        } catch (Exception e) {
-            LOGGER.debug("[LMiliRegionNodeScheduler] Failed to trigger region #{}: {}", regionId, e.getMessage());
+        } catch (Throwable t) {
+            // Mili start - fix: 触发失败仅作降级提示，捕获 Throwable 防止 Error 传入 DAG 执行链
+            LOGGER.debug("[LMiliRegionNodeScheduler] Failed to trigger region #{}: {}", regionId, t.getMessage());
+            // Mili end
         }
     }
 
@@ -282,6 +299,9 @@ public final class LMiliRegionNodeScheduler {
         stats.put("totalCrossRegionDispatches", totalCrossRegionDispatches.get());
         stats.put("totalCrossRegionExecutions", totalCrossRegionExecutions.get());
         stats.put("totalCrossRegionTimeouts", totalCrossRegionTimeouts.get());
+        // Mili start - fix (C6): 丢弃节点独立计数，与超时口径区分。
+        stats.put("droppedPendingNodes", droppedPendingNodes.get());
+        // Mili end
         stats.put("registeredRegions", regionHandles.size());
         stats.put("pendingQueues", crossRegionPending.size());
         stats.put("taskTimeoutMs", taskTimeoutMs);

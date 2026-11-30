@@ -10,6 +10,9 @@ public record TickStatsSnapshot(
         long budgetRejections,
         long agingPromotions,
         double tpsTarget,
-        boolean parallelEnabled
+        boolean parallelEnabled,
+        // Mili start - fix(P0): 配置不可行导致的 fail-open 放行次数（与真实超支拒绝分开计数）
+        long budgetStarveOpens
+        // Mili end
 ) {
 }

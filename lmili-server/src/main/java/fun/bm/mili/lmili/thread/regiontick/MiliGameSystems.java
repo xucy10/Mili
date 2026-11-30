@@ -49,6 +49,22 @@ public final class MiliGameSystems {
             .build();
 
     /**
+     * Chunk 主 tick 系统（Mili 实际接线用的承载节点）。
+     *
+     * <p>读写区块状态（随机刻、冰/雪、计划刻等）。{@code ModernDagTickExecutor} 通过
+     * {@code registerSliceExecutionSystem} 把真实的 slice chunk tick 挂到该 profile 上，
+     * 使 DAG 从「基础设施旁路」变为真实参与 tick 执行。</p>
+     *
+     * <p>优先级介于实体（10）/方块实体（5）与随机刻（1）之间；声明为写 BLOCK_STATE，
+     * 因此与 {@link #CHUNK_RANDOM_TICK}（同写 BLOCK_STATE）冲突时，本系统在前的方向固定。</p>
+     */
+    public static final SystemProfile CHUNK_TICK = SystemProfile.builder("chunk_tick")
+            .reads(ResourceType.BLOCK_STATE, ResourceType.ENTITY_CHUNK_LOCATION)
+            .writes(ResourceType.BLOCK_STATE)
+            .priority(2)
+            .build();
+
+    /**
      * Chunk 随机 tick 系统。
      *
      * <p>读写方块状态（作物生长、树叶腐烂、流体扩散等）。
@@ -64,6 +80,6 @@ public final class MiliGameSystems {
      * 返回所有内置系统 profile 数组。
      */
     public static SystemProfile @NotNull [] all() {
-        return new SystemProfile[] { ENTITY_TICK, BLOCK_ENTITY_TICK, CHUNK_RANDOM_TICK };
+        return new SystemProfile[] { ENTITY_TICK, BLOCK_ENTITY_TICK, CHUNK_TICK, CHUNK_RANDOM_TICK };
     }
 }

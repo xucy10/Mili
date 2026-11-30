@@ -122,7 +122,7 @@ public final class TPSStabilizer {
     private final AtomicReference<Double> catchupMultiplier = new AtomicReference<>(1.0);
 
     /** PI 控制器积分项 */
-    private double integralAccumulator = 0.0;
+    private volatile double integralAccumulator = 0.0;
 
     /** 上一次 tick 时间（用于计算 dt） */
     private long lastTickTime = System.nanoTime();
@@ -594,12 +594,12 @@ public final class TPSStabilizer {
      * @return 平均 tick 耗时
      */
     public long getAverageTickDuration() {
-        long count = Math.min(tickIndex.get(), HISTORY_SIZE);
+        final int count = this.sampleCount();
         if (count == 0) return 0;
 
         long sum = 0;
-        for (long i = 0; i < count; i++) {
-            sum += tickDurations[(int) (i & HISTORY_MASK)];
+        for (int i = 0; i < count; i++) {
+            sum += tickDurations[i & HISTORY_MASK];
         }
         return sum / count;
     }
@@ -611,15 +611,17 @@ public final class TPSStabilizer {
      * @return 移动平均 tick 耗时（纳秒）
      */
     public long getMovingAverageTickDuration(int window) {
-        long count = Math.min(tickIndex.get(), Math.min(window, HISTORY_SIZE));
+        // Mili start - fix: 只读一次 tickIndex，避免并发推进导致窗口起点/长度取自不同快照
+        final long totalIdx = tickIndex.get();
+        final int count = (int) Math.min(totalIdx, Math.min(window, HISTORY_SIZE));
         if (count == 0) return 0;
 
-        long totalIdx = tickIndex.get();
         long sum = 0;
         for (long i = totalIdx - count; i < totalIdx; i++) {
             sum += tickDurations[(int) (i & HISTORY_MASK)];
         }
         return sum / count;
+        // Mili end
     }
 
     /**
@@ -628,16 +630,30 @@ public final class TPSStabilizer {
      * @return P99 tick 耗时
      */
     public long getP99TickDuration() {
-        long count = Math.min(tickIndex.get(), HISTORY_SIZE);
+        final int count = this.sampleCount();
         if (count == 0) return 0;
 
-        long[] sorted = new long[(int) count];
-        for (long i = 0; i < count; i++) {
-            sorted[(int) i] = tickDurations[(int) (i & HISTORY_MASK)];
+        final long[] sorted = new long[count];
+        for (int i = 0; i < count; i++) {
+            sorted[i] = tickDurations[i & HISTORY_MASK];
         }
         Arrays.sort(sorted);
-        int p99Index = (int) (count * 0.99);
-        return sorted[Math.min(p99Index, sorted.length - 1)];
+        // Mili start - fix: nearest-rank P99 = ceil(0.99 * n) - 1。
+        // 原实现 (int)(count * 0.99) 在 count 为 100 的倍数时会取到最大值（即 P100），
+        // 小样本下也会退化到数组末尾，分位数整体偏高。
+        final int p99Index = Math.min(count - 1, Math.max(0, (int) Math.ceil(count * 0.99) - 1));
+        // Mili end
+        return sorted[p99Index];
+    }
+
+    /**
+     * 当前有效采样数（受环形缓冲容量限制）。
+     *
+     * <p>统一 average / P99 / moving-average 的取样口径，避免各方法各自读取
+     * {@code tickIndex} 时并发推进导致同一次快照里样本数不一致。</p>
+     */
+    private int sampleCount() {
+        return (int) Math.min(tickIndex.get(), HISTORY_SIZE);
     }
 
     /**
@@ -708,6 +724,10 @@ public final class TPSStabilizer {
      */
     public void reset() {
         tickIndex.set(0);
+        // Mili start - fix: 清空历史缓冲。tickIndex 归零后 sampleCount() 会限制读取范围，
+        // 但残留旧值会让 reset 与首次采样之间的窗口语义含混（例如 moving-average）。
+        Arrays.fill(tickDurations, 0L);
+        // Mili end
         totalTicks.set(0);
         degradeCount.set(0);
         recoveryCount.set(0);

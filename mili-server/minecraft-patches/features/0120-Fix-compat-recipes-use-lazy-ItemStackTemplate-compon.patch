@@ -1,5 +1,5 @@
 From d9dc11390fa9b3ec6930df0c1e9bb7af5342c72f Mon Sep 17 00:00:00 2001
-From: t <t@t>
+From: xucy10 <someonm20141923@outlook.com>
 Date: Sat, 28 Nov 2026 12:23:26 +0800
 Subject: [PATCH 23/26] [PATCH] Fix compat recipes: use lazy ItemStackTemplate
  (components

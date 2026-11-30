@@ -85,9 +85,11 @@ public final class BlockingTaskIsolation {
             blockingExecutor.submit(() -> {
                 try {
                     task.execute();
-                } catch (Exception e) {
+                } catch (Throwable t) {
+                    // Mili start - fix: token 转移失败后的兜底路径也按约定捕获 Throwable
                     LOGGER.error("[BlockingTaskIsolation] Blocking task failed for region #{}",
-                            task.regionId(), e);
+                            task.regionId(), t);
+                    // Mili end
                 } finally {
                     activeBlockingTasks.decrementAndGet();
                 }
@@ -103,9 +105,11 @@ public final class BlockingTaskIsolation {
             writeOwnership(finalToken);
             try {
                 task.execute();
-            } catch (Exception e) {
+            } catch (Throwable t) {
+                // Mili start - fix: 阻塞任务异常提升为 Throwable，保证 finally 释放 token/count 的语义完整
                 LOGGER.error("[BlockingTaskIsolation] Blocking task failed for region #{}",
-                        task.regionId(), e);
+                        task.regionId(), t);
+                // Mili end
             } finally {
                 // R2-03 关键修复：BlockingWorker 完成时才释放 Region execution token
                 finalToken.release();
@@ -142,9 +146,11 @@ public final class BlockingTaskIsolation {
         blockingExecutor.submit(() -> {
             try {
                 task.execute();
-            } catch (Exception e) {
+            } catch (Throwable t) {
+                // Mili start - fix: deprecated 路径同样按约定捕获 Throwable
                 LOGGER.error("[BlockingTaskIsolation] Blocking task failed for region #{}",
-                        task.regionId(), e);
+                        task.regionId(), t);
+                // Mili end
             } finally {
                 activeBlockingTasks.decrementAndGet();
             }

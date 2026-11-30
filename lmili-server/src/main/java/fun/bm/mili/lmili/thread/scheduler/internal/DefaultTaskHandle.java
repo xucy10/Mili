@@ -226,8 +226,10 @@ public final class DefaultTaskHandle implements TaskHandle {
         if (action != null) {
             try {
                 action.run();
-            } catch (Exception e) {
+            } catch (Throwable t) {
+                // Mili start - fix: 取消动作异常不得中断 cancel() 本身（含 Error）
                 // 忽略取消操作的异常
+                // Mili end
             }
         }
         return doComplete(State.CANCELLED);

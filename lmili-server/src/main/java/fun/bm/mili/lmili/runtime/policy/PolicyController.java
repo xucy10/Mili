@@ -547,7 +547,10 @@ public final class PolicyController {
                 frozen.get(),
                 auditLog.size(),
                 tickStats != null ? tickStats.budgetRejections() : 0,
-                tickStats != null ? tickStats.agingPromotions() : 0
+                tickStats != null ? tickStats.agingPromotions() : 0,
+                // Mili start - fix(P0): 配置不可行 fail-open 放行次数
+                tickStats != null ? tickStats.budgetStarveOpens() : 0
+                // Mili end
         );
     }
 

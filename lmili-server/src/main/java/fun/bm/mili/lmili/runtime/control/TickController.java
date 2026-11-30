@@ -39,6 +39,11 @@ public final class TickController {
     // ---- 统计 ----
     private final LongAdder budgetRejections = new LongAdder();
     private final LongAdder agingPromotions = new LongAdder();
+    /** Mili start - fix(P0): 配置不可行导致的 fail-open 放行次数（诊断口径，非误拒） */
+    private final LongAdder budgetStarveOpens = new LongAdder();
+    private final AtomicLong lastStarveOpenLogNs = new AtomicLong(0L);
+    private static final long STARVE_OPEN_LOG_INTERVAL_NS = 5_000_000_000L;
+    // Mili end
     private final LongAdder tickCount = new LongAdder();
     private final LongAdder tickNanosTotal = new LongAdder();
     private final AtomicLong maxTickNanos = new AtomicLong(0);
@@ -65,6 +70,18 @@ public final class TickController {
             updateMax(estimatedNanos);
             return new BudgetLease(budget, estimatedNanos);
         }
+        // Mili start - fix(P0): 当申请值就是该类型的默认估算（region tick 准入路径），
+        // 而当前 TPS/核心数推导出的 hard 上限连这个默认份额都容不下时，拒绝将变为
+        // “必然拒绝”——低配机器 / 低 TPS 下每个 region 每 tick 都被拒，形成退避正反馈。
+        // 按 §6.3 R1 的 fail-open 原则放行一次并计数（真实超支仍按原语义拒绝：申请值
+        // 显著大于默认估算时说明是调用方贪心，不走此分支）。
+        if (estimatedNanos == allocator.config().defaultEstimateNanos(type)
+                && estimatedNanos > budget.hardBudgetNanos()) {
+            budgetStarveOpens.increment();
+            logStarveOpen(regionId, type, estimatedNanos, budget);
+            return new BudgetLease(budget, estimatedNanos);
+        }
+        // Mili end
         budgetRejections.increment();
         return null;
     }
@@ -86,9 +103,38 @@ public final class TickController {
             agingPromotions.increment();
             return new BudgetLease(budget, nanos);
         }
+        // Mili start - fix(P0): soft 窗口同样可能因“配置不可行”而必然失败，
+        // 否则 aging 通道会在每个 tick 上空转（永远拿不到放行）。与 tryAcquire 同口径 fail-open。
+        if (nanos > budget.hardBudgetNanos()) {
+            budgetStarveOpens.increment();
+            agingPromotions.increment();
+            logStarveOpen(regionId, type, nanos, budget);
+            return new BudgetLease(budget, nanos);
+        }
+        // Mili end
         budgetRejections.increment();
         return null;
     }
+
+    /**
+     * Mili start - fix(P0): fail-open 节流告警——只在必要时提醒“预算配置在当前 TPS/核心数下
+     * 无法承载常规 tick 面”，避免每 tick 刷屏。
+     */
+    private void logStarveOpen(final long regionId,
+                               final TickTaskType type,
+                               final long estimatedNanos,
+                               final RegionTickBudget budget) {
+        final long now = System.nanoTime();
+        final long last = lastStarveOpenLogNs.get();
+        if (now - last < STARVE_OPEN_LOG_INTERVAL_NS
+                || !lastStarveOpenLogNs.compareAndSet(last, now)) {
+            return;
+        }
+        LOGGER.warn("[TickController] budget config infeasible: {} default estimate {}ns > hard {}ns "
+                        + "(region #{}); failing open to keep regions ticking",
+                type, estimatedNanos, budget.hardBudgetNanos(), regionId);
+    }
+    // Mili end
 
     /** 预算剩余（诊断） */
     public long remainingNanos(long regionId) {
@@ -179,8 +225,11 @@ public final class TickController {
     public TickStatsSnapshot snapshot() {
         final long ticks = tickCount.sum();
         final long avg = ticks > 0 ? tickNanosTotal.sum() / ticks : 0;
+        // Mili start - fix(P0): starve-opens 单列入快照，便于区分“真实超支拒绝”与
+        // “配置不可行放行”（二者此前混在一个数字里）。
         return new TickStatsSnapshot(ticks, avg, maxTickNanos.get(), budgetRejections.sum(), agingPromotions.sum(),
-                MiliTickRegionScheduler.tpsTarget, parallelTickEnabled.get());
+                MiliTickRegionScheduler.tpsTarget, parallelTickEnabled.get(), budgetStarveOpens.sum());
+        // Mili end
     }
 
     private void updateMax(long nanos) {

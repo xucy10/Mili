@@ -1,7 +1,9 @@
 package fun.bm.mili.lmili.thread.runtime;
 
+import com.mojang.logging.LogUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
 
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class RegionSliceTask implements RuntimeTask {
 
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final AtomicLong TASK_ID_GENERATOR = new AtomicLong(1);
 
     private final long taskId;
@@ -101,8 +104,12 @@ public final class RegionSliceTask implements RuntimeTask {
         if (hook != null) {
             try {
                 hook.run();
-            } catch (Throwable ignored) {
-                // 回调失败不能反向影响任务状态
+            } catch (Throwable t) {
+                // Mili start - fix: terminal hook 通常承担配额归还/外部 Future 完成标记等收尾职责，
+                // 原实现完全静默会让泄漏与“任务已终态但外部仍挂起”不可见。保留“回调失败不反向
+                // 影响任务状态”的语义，仅把异常留痕到日志。
+                LOGGER.warn("[RegionSliceTask #{}] terminal hook failed (task state preserved)", taskId, t);
+                // Mili end
             }
         }
     }

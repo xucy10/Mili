@@ -38,7 +38,14 @@ public class BStatsConfig implements IConfigModule {
             Properties props = new Properties();
             props.load(is);
             String val = props.getProperty("bstats_plugin_id", "0").trim();
+            // Mili start - fix: 构建期占位符未被替换时（\${bstats_plugin_id}）或非数字配置
+            // 不应抛出 NumberFormatException 并打印完整栈 —— 这是配置缺失而非程序错误。
+            if (!val.matches("\\d+")) {
+                LOGGER.info("[MiliBStats] bstats_plugin_id 非数字（当前值: {}），按未配置处理，bStats 禁用", val);
+                return 0;
+            }
             return Integer.parseInt(val);
+            // Mili end
         // Mili start - fix: catch Throwable instead of Exception to handle Errors
         } catch (Throwable e) {
             LOGGER.warn("[MiliBStats] Failed to load plugin id", e);

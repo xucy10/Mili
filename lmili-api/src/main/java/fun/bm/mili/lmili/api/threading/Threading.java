@@ -181,6 +181,16 @@ public final class Threading {
         return BACKEND != null;
     }
 
+    /**
+     * 当前已装配的后端实例（未装配时 {@code null}）。
+     *
+     * <p>供 server-side 框架代码使用（例如插件禁用时释放其线程资源）；
+     * plugin 通常只需通过本类的高层 API。</p>
+     */
+    public static @Nullable ThreadingBackend backend() {
+        return BACKEND;
+    }
+
     /** server-side 装配（幂等） */
     public static void installBackend(@NotNull ThreadingBackend backend) {
         BACKEND = backend;

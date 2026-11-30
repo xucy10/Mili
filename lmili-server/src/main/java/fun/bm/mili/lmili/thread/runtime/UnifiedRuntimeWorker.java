@@ -133,10 +133,12 @@ public final class UnifiedRuntimeWorker implements Runnable {
             task.execute();
             long elapsed = System.nanoTime() - startNanos;
             utilization.recordTaskExecution(elapsed);
-        } catch (Exception e) {
+        } catch (Throwable t) {
+            // Mili start - fix: slice 执行异常按约定捕获 Throwable，防止 Error 逃逸杀死 worker 线程
             long elapsed = System.nanoTime() - startNanos;
             utilization.recordTaskExecution(elapsed);
-            LOGGER.error("[Worker-{}] Error executing task {}", workerId, task.taskId(), e);
+            LOGGER.error("[Worker-{}] Error executing task {}", workerId, task.taskId(), t);
+            // Mili end
         }
     }
 

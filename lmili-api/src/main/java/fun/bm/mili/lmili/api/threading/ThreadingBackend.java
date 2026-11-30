@@ -45,4 +45,17 @@ public interface ThreadingBackend {
      * 关闭后端（卸载所有 plugin executor）。仅 shutdown 时调用。
      */
     void shutdown();
+
+    /**
+     * 释放指定插件占用的全部线程资源（executor / scheduler 池）。
+     *
+     * <p>默认空实现以保持 SPI 向后兼容；server-side 后端会重写为真正的逐插件清理。
+     * 由身份系统在本插件禁用（{@code PluginDisableEvent}）时调用，
+     * 避免插件反复加载/禁用导致池缓存无限增长。</p>
+     *
+     * @param pluginId 目标插件的身份对象（通常 {@code PluginId}），可为 null（忽略）
+     */
+    default void evictPluginResources(@Nullable Object pluginId) {
+        // no-op by default
+    }
 }

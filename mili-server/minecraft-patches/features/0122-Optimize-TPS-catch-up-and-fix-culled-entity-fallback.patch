@@ -1,5 +1,5 @@
 From 825846de8b50c3370794fe602ae4a75ebe3f649d Mon Sep 17 00:00:00 2001
-From: t <t@t>
+From: xucy10 <someonm20141923@outlook.com>
 Date: Sat, 28 Nov 2026 12:23:35 +0800
 Subject: [PATCH 25/26] [PATCH] Optimize TPS catch-up and fix culled entity
  fallback

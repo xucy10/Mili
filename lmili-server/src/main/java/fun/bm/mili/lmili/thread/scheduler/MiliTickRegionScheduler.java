@@ -199,7 +199,14 @@ public final class MiliTickRegionScheduler {
                     // aging：连续被拒 3 次 → 放行（优先级上调一档的等价实现：本 tick 不再拦）
                     task.resetBudgetRejections();
                 } else {
-                    task.state.forceCancel(); // 归还 IDLE，供延迟重试重新 CAS
+                    // Mili start - fix(P0): 原代码用 forceCancel() 把状态置为 PHASE_CANCELLED，
+                    // 而 scheduleRegion 只允许 IDLE→QUEUED —— 被预算拒绝一次后该 region 将
+                    // 永久停摆且无法自愈（只有 region 重建才能恢复）。这里状态一定是 QUEUED，
+                    // 应使用 resetQueuedToIdle() 归还 IDLE，才能让 resubmitBudgetRetry 重新 CAS。
+                    if (!task.state.resetQueuedToIdle()) {
+                        LOGGER.warn("[MiliTickRegionScheduler] budget-reject cleanup left region #{} in {}",
+                                task.regionId(), task.state.get());
+                    }
                     task.resubmitBudgetRetry();
                     return;
                 }
@@ -215,12 +222,18 @@ public final class MiliTickRegionScheduler {
             // task, not a plugin task. The owner is implicitly lmili.system.
             // Per V2 §18, system tasks are exempt from per-plugin lifecycle
             // checks and tracking.
-        } catch (Exception e) {
-            // 提交失败，状态仍是 QUEUED（不是 RUNNING），tryMarkIdle() 无法工作，使用 forceCancel() 清理
-            task.state.forceCancel();
+        } catch (Throwable t) {
+            // Mili start - fix: 提交失败必须清理状态与租约，捕获 Throwable 防止 Error 路径泄漏 lease
+            // 提交失败时状态仍是 QUEUED；必须还原为 IDLE（而非 forceCancel 置 CANCELLED），
+            // 否则该 region 再也无法被 scheduleRegion 调度 —— 同 P0 修复。
+            if (!task.state.resetQueuedToIdle()) {
+                LOGGER.warn("[MiliTickRegionScheduler] submit-failure cleanup left region #{} in {}",
+                        handle.region != null ? handle.region.id : -1, task.state.get());
+            }
             closeQuietly(lease);
             LOGGER.warn("[MiliTickRegionScheduler] Failed to submit tick task for region #{}",
-                    handle.region != null ? handle.region.id : -1, e);
+                    handle.region != null ? handle.region.id : -1, t);
+            // Mili end
         }
     }
 
@@ -229,8 +242,12 @@ public final class MiliTickRegionScheduler {
         if (lease != null) {
             try {
                 lease.close();
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
                 // 归还失败仅记录（预算泄漏由 BudgetLease 幂等 close 兜底）
+                // Mili start - fix: 注释自称“仅记录”但原实现完全静默；预算租约是稳定性关键
+                // 资源，归还在即路径上失败必须留 debug 痕迹。
+                LOGGER.debug("budget lease close failed (idempotent close will retry)", t);
+                // Mili end
             }
         }
     }
@@ -456,9 +473,11 @@ public final class MiliTickRegionScheduler {
                 if (previous != null) {
                     previous.cancel();
                 }
-            } catch (Exception e) {
+            } catch (Throwable t) {
+                // Mili start - fix: 预算重试调度失败也按约定捕获 Throwable，避免中断重试链
                 // 调度失败：预算重试不可能无限堆积 —— 下一轮 scheduleRegion 自然会再走闸门
-                LOGGER.warn("[MiliTickRegionScheduler] budget retry scheduling failed for region #{}", rid, e);
+                LOGGER.warn("[MiliTickRegionScheduler] budget retry scheduling failed for region #{}", rid, t);
+                // Mili end
             }
         }
         // Mili end
@@ -485,8 +504,11 @@ public final class MiliTickRegionScheduler {
                         if (lease != null) {
                             try {
                                 lease.close();
-                            } catch (Throwable ignored) {
+                            } catch (Throwable t) {
                                 // BudgetLease.close 幂等；异常不应影响 tick 完成路径
+                                // Mili start - fix: 幂等 close 失败此前静默吞掉，预算泄漏不可见；降为 debug 留痕
+                                LOGGER.debug("[MiliTickRegionScheduler] RAII budget lease close failed", t);
+                                // Mili end
                             }
                         }
                         // Mili end
@@ -515,8 +537,11 @@ public final class MiliTickRegionScheduler {
                     if (lease != null) {
                         try {
                             lease.close();
-                        } catch (Throwable ignored) {
+                        } catch (Throwable t) {
                             // 幂等 close；忽略
+                            // Mili start - fix: 取消路径上的预算归还失败同样需要留痕
+                            LOGGER.debug("[MiliTickRegionScheduler] cancel-path budget lease close failed", t);
+                            // Mili end
                         }
                     }
                     // Mili end
@@ -554,6 +579,21 @@ public final class MiliTickRegionScheduler {
                     return;
                 }
 
+                // Mili start - fix: feed the real global-tick cadence to the TPS stabilizer.
+                // TickMonitorHook 此前在全仓没有任何调用点，TPSStabilizer 的历史缓冲恒为空，
+                // /tpsstability 的平均/P99 Tick、总 Tick、降级计数因此恒为 0（统计不可用）。
+                // 只对全局 tick（handle.region == null）采样：并行 region tick 会把节奏放大 N 倍，
+                // 且这里的口径（相邻两次全局 tick 开始的墙钟间隔）与 RealTpsSampler 完全一致。
+                if (handle.region == null) {
+                    try {
+                        fun.bm.mili.lmili.runtime.tps.TickMonitorHook.getInstance().onGlobalTickStart();
+                    } catch (Throwable t) {
+                        // 统计喂入失败绝不影响 tick 主路径
+                        LOGGER.debug("TickMonitorHook.onGlobalTickStart failed", t);
+                    }
+                }
+                // Mili end
+
                 // 执行 tick — runTick() 内部会调用 setTickingRegion() 设置上下文
                 // TPS 修复：记录 tick 开始时间，用于计算自适应延迟
                 final boolean reschedule;
@@ -570,8 +610,12 @@ public final class MiliTickRegionScheduler {
                     if (handle.region == null) {
                         try {
                             fun.bm.mili.utils.performance.RealTpsSampler.onGlobalTick(0L);
-                        } catch (Throwable ignored) {
+                        } catch (Throwable t) {
                             // 采样失败绝不影响 tick 主路径
+                            // Mili start - fix: TPS 采样是控制面诊断来源，持续静默失败会让
+                            // “TPS 恒 20”类故障难定位；降为 debug 留痕。
+                            LOGGER.debug("RealTpsSampler.onGlobalTick failed", t);
+                            // Mili end
                         }
                     }
                     // Mili end
@@ -686,9 +730,14 @@ public final class MiliTickRegionScheduler {
                     previous.cancel();
                 }
                 // System-level tick task — not a plugin task, no bridge needed.
-            } catch (Exception e) {
-                // scheduleDelayed 失败，状态仍是 QUEUED（不是 RUNNING），使用 forceCancel() 清理
-                state.forceCancel();
+            } catch (Throwable t) {
+                // Mili start - fix: 延迟重试失败必须把 QUEUED 归还 IDLE（而非 forceCancel 置
+                // CANCELLED 导致 region 永久停摆，同 P0 修复）；捕获 Throwable 保证清理不被 Error 打断
+                if (!state.resetQueuedToIdle()) {
+                    LOGGER.warn("[MiliTickRegionScheduler] delayed-resubmit cleanup left region #{} in {}",
+                            regionId(), state.get());
+                }
+                // Mili end
             }
         }
     }
@@ -721,8 +770,10 @@ public final class MiliTickRegionScheduler {
         // 触发服务器关闭（Folia 标准行为）
         try {
             MinecraftServer.getServer().stopServer();
-        } catch (Exception e) {
-            LOGGER.error("[MiliTickRegionScheduler] Failed to stop server", e);
+        } catch (Throwable t) {
+            // Mili start - fix: 停服失败也记录 Throwable，避免 Error 静默逃逸
+            LOGGER.error("[MiliTickRegionScheduler] Failed to stop server", t);
+            // Mili end
         }
     }
 

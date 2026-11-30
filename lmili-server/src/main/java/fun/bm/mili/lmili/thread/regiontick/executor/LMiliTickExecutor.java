@@ -53,6 +53,29 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
     private static final fun.bm.mili.lmili.api.identity.PluginId SYSTEM_OWNER =
             fun.bm.mili.lmili.api.LMili.SYSTEM_OWNER_ID;
 
+    /**
+     * Mili start - fix: chunk tick 专用同步约束 —— <b>不允许</b> 启用中断敏感 watchdog。
+     *
+     * <p>watchdog 的中断目标是执行任务的线程本身，而 chunk tick 跑在 region tick worker
+     * 上：一个偏慢的 chunk 会直接把 worker 线程 interrupt，导致该 chunk 剩余 tick 逻辑
+     * 半途中止（下次 tick 继续），并把中断标志留在共享 worker 上污染后续任务。此外每次
+     * 调用都会新建一条平台线程并做一次全 JVM {@code Thread.getAllStackTraces()} 快照，
+     * 在低配机器上数量级极大（chunk tick ≈ region × chunk × 20 TPS）。
+     *
+     * <p>因此这里仅保留“测量 + 报告”，chunk 级异常仍由 {@code SyncTaskExecutor} 的任务体
+     * 捕获，整 tick 的卡死则由 ChunkTickDispatcher 的 4s tick 超时兼底。
+     */
+    private static final fun.bm.mili.api.SyncTaskConstraints CHUNK_TICK_CONSTRAINTS =
+            fun.bm.mili.api.SyncTaskConstraints.builder()
+                    .timeout(5, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .allowNestedSync(false)
+                    .allowBukkitApi(true)
+                    .allowNmsAccess(false)
+                    .interruptSensitive(false)
+                    .description("chunk-tick")
+                    .build();
+    // Mili end
+
     private volatile int tickSpeed;
     private volatile long slowChunkTickMs = SLOW_CHUNK_TICK_MS;
     private volatile long sliceTimeBudgetMs = SLICE_TIME_BUDGET_MS;
@@ -66,6 +89,12 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
             new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong totalSliceTimeouts =
             new java.util.concurrent.atomic.AtomicLong();
+
+    /** Mili start - fix: 慢 chunk 告警节流时间戳（0 = 从未输出） */
+    private final java.util.concurrent.atomic.AtomicLong lastSlowChunkWarnNs =
+            new java.util.concurrent.atomic.AtomicLong(0L);
+    private static final long SLOW_CHUNK_WARN_INTERVAL_NS = 5_000_000_000L;
+    // Mili end
 
     /**
      * 创建 LMili Tick 执行器。
@@ -177,18 +206,39 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
                     executeChunkTick(worker, chunk, level, context);
                     return null;
                 },
-                fun.bm.mili.api.SyncTaskConstraints.DEFAULT
+                // Mili start - fix: 使用不可中断的 chunk 专用约束（见 CHUNK_TICK_CONSTRAINTS）
+                CHUNK_TICK_CONSTRAINTS
+                // Mili end
         );
 
         // 检查结果
         if (result.isTimeout()) {
-            LOGGER.warn("[LMiliTickExecutor] Chunk tick timed out [{}, {}] in region #{}",
-                    chunk.getPos().x(), chunk.getPos().z(), context.regionId);
+            // Mili start - fix: 慢 chunk 在低配机器上可能每 tick 出现数百条，逐条 warn 会
+            // 形成日志风暴（IO 阻塞 region 线程）。改为节流输出：先累加计数，每 5s 汇报一次。
+            totalSlowChunks.incrementAndGet();
+            logSlowChunkThrottled(chunk, context);
+            // Mili end
         } else if (result.isFailure() && !result.isTimeout()) {
             LOGGER.debug("[LMiliTickExecutor] Chunk tick failed [{}, {}]: {}",
                     chunk.getPos().x(), chunk.getPos().z(), result.failureReason());
         }
     }
+
+    // Mili start - fix: 慢 chunk 节流告警（首次立即输出，之后每 5s 至多一次）
+    private void logSlowChunkThrottled(@NotNull final LevelChunk chunk,
+                                       @NotNull final RegionTickContext context) {
+        final long now = System.nanoTime();
+        final long last = lastSlowChunkWarnNs.get();
+        if (now - last < SLOW_CHUNK_WARN_INTERVAL_NS
+                || !lastSlowChunkWarnNs.compareAndSet(last, now)) {
+            return;
+        }
+        LOGGER.warn("[LMiliTickExecutor] slow chunk tick [{}, {}] in region #{} "
+                        + "(slow chunks so far: {}, threshold {}ms)",
+                chunk.getPos().x(), chunk.getPos().z(), context.regionId,
+                totalSlowChunks.get(), CHUNK_TICK_CONSTRAINTS.timeoutMs());
+    }
+    // Mili end
 
     /**
      * 执行实际的 chunk tick 逻辑。
@@ -212,13 +262,19 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
         }
 
         // 与上游 serial 路径一致：单次 tickChunk，随机刻速度 = tickRateManager.tickrate()
+        // Mili start - fix: 原代码在 try/catch 两条路径给 final 变量赋值，javac 的明确赋值
+        // 分析会判定 "可能已分配"（try 内赋值后仍存在进入 catch 的异常路径）而拒绝编译。
+        // 改为单一非 final 局部变量，两条路径各赋值一次即可。
         int tickRate;
         try {
             tickRate = Math.max(1, (int) level.tickRateManager().tickrate());
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
             // 无法获取 tick rate（极端情况）—— 回退到字段值（默认 3，与原版 randomTickSpeed 一致）
+            // 回退行为本身正确，但完全静默会让 tickrate 读取故障不可见；留 debug 痕迹。
+            LOGGER.debug("[LMiliTickExecutor] tickRateManager unavailable, fallback to configured tickSpeed", t);
             tickRate = Math.max(1, this.tickSpeed);
         }
+        // Mili end
 
         // 直接执行 —— 外层 tickChunk 已有 SyncTaskExecutor 包装，这里不得再包一层
         // （否则 SyncTaskExecutor 的嵌套检测 allowNestedSync=false 会直接拒绝任务）

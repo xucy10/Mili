@@ -84,6 +84,14 @@ public final class RegionTickDispatcher {
         this.dagNodeScheduler = this.sameRegionScheduler;
         this.dagExecutor = new ModernDagTickExecutor(this.dagNodeScheduler);
 
+        // Mili start - DAG 生产接线：把真实 slice chunk tick 挂为 DAG 节点。
+        // 此前 systemCount()==0，executeSliceAsync 每次都直接走 fallback，DAG 完全旁路；
+        // 现在由 DAG 调度该节点（GLOBAL regionId → 同 region tick 线程内联，语义与直调等价），
+        // 后续可在其上叠加显式依赖/多节点，形成可控的 tick 阶段编排。
+        this.dagExecutor.registerSliceExecutionSystem(
+                MiliGameSystems.CHUNK_TICK.name(), MiliGameSystems.CHUNK_TICK);
+        // Mili end
+
         // Mili start - fix: P0-3 接线修复 —— RegionTickExecutor 注册表断链。
         // 历史缺陷：Registry 的唯一写入点在 registerDagSystem()（注册 DAG system 时附带），
         // 而该方法全仓零调用者 → Registry.executor 恒为 null →
@@ -399,6 +407,13 @@ public final class RegionTickDispatcher {
         stats.put("worker_count", poolManager.isVirtualThreadMode() ? "unlimited (virtual)" : poolManager.getWorkerCount());
         stats.put("use_virtual_threads", poolManager.isVirtualThreadMode());
         stats.put("dag_systems", dagExecutor.getSystemCount());
+        // Mili start - fix: DAG 编译失败此前只进日志，指标不可见；暴露计数与最近原因。
+        stats.put("dag_compile_failures", dagExecutor.getCompilationFailureCount());
+        final String lastDagFailure = dagExecutor.getLastCompilationFailure();
+        if (lastDagFailure != null) {
+            stats.put("dag_last_compile_failure", lastDagFailure);
+        }
+        // Mili end
         stats.put("dag_node_scheduler", dagNodeScheduler.getClass().getSimpleName());
         stats.put("dag_scheduler_unavailable", getDagSchedulerUnavailableCount());
         if (dagNodeScheduler instanceof MiliSchedulerNodeScheduler shared) {

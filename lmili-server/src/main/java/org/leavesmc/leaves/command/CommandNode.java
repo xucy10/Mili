@@ -65,20 +65,44 @@ public abstract class CommandNode {
     }
 
     protected ArgumentBuilder<CommandSourceStack, ?> compile() {
-        ArgumentBuilder<CommandSourceStack, ?> builder = compileBase().requires(this::requires);
+        final ArgumentBuilder<CommandSourceStack, ?> builder = this.compileBase();
+        this.attach(builder);
+        return builder;
+    }
+
+    /**
+     * 装配 {@code requires}、子节点与执行入口（不包含字面量本身）。
+     *
+     * <p>从 {@link #compile()} 抽出，以便根命令的别名注册复用同一套装配逻辑
+     * （见 {@link RootNode#register()}）—— 别名树与本名树必须共享完全一致的
+     * 权限校验、Tab 补全与执行入口，否则同一个子命令会因入口不同而产生行为差异。</p>
+     *
+     * <p>所有方法都直接修改并返回传入的 builder，因此返回值可以安全忽略。</p>
+     */
+    protected final void attach(final ArgumentBuilder<CommandSourceStack, ?> base) {
+        base.requires(this::requires);
 
         for (CommandNode child : children) {
-            builder = builder.then(child.compile());
+            base.then(child.compile());
         }
 
         if (canExecute()) {
-            builder = builder.executes(mojangCtx -> {
+            base.executes(mojangCtx -> {
                 CommandContext ctx = new CommandContext(mojangCtx);
                 return execute(ctx) ? 1 : 0;
             });
         }
+    }
 
-        return builder;
+    /**
+     * 本命令树注册时额外生效的<b>根命令别名</b>。
+     *
+     * <p>默认无别名。{@link RootNode#register()} 会为每个别名编译并注册一棵等价的
+     * 命令树（共享本名树的全部子节点与执行入口），因此 {@code /pld list} 与
+     * {@code /pluginid list} 完全等价。只有根节点覆写才有意义。</p>
+     */
+    public List<String> aliases() {
+        return List.of();
     }
 
     protected boolean canExecute() {

@@ -1,8 +1,11 @@
 package fun.bm.mili.utils.performance;
 
+import fun.bm.mili.lmili.utils.thread.RegionTickTasks;
+import net.minecraft.server.level.ServerLevel;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.World;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
@@ -10,8 +13,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
-import java.util.concurrent.atomic.LongAdder;
 
 /**
  * Lag removal system based on LaggRemover features.
@@ -164,10 +167,22 @@ public final class LagRemover {
 
     private void unloadEmptyChunks() {
         for (World world : Bukkit.getWorlds()) {
-            if (world.getPlayers().isEmpty()) {
-                for (Chunk chunk : world.getLoadedChunks()) {
-                    chunk.unload(true);
-                }
+            if (!world.getPlayers().isEmpty()) {
+                continue;
+            }
+            final ServerLevel handle = ((CraftWorld) world).getHandle();
+            for (Chunk chunk : world.getLoadedChunks()) {
+                // Mili start - fix: chunk.unload 在 moonrise 补丁下强制属主 region tick 线程；
+                // 本任务跑在 HubTaskScheduler 的虚拟线程（不归属任何 region）上，直接卸载会被
+                // TickThread.ensureTickThread 拒绝并打印 ERROR + 完整栈。转发给属主队列。
+                final int chunkX = chunk.getX();
+                final int chunkZ = chunk.getZ();
+                RegionTickTasks.dispatch(handle, chunkX, chunkZ, () -> {
+                    if (chunk.isLoaded()) {
+                        chunk.unload(true);
+                    }
+                });
+                // Mili end
             }
         }
     }
@@ -211,49 +226,77 @@ public final class LagRemover {
         }.runTaskLater(plugin, localLagRemovalCooldown * 20L);
 
         // Remove entities
+        // Mili start - fix: entity.remove() 要求属主 region tick 线程；本方法由命令线程调用，
+        // 直接删除会被 moonrise 拒绝。逐个派发到实体所属 chunk 的属主队列。
         int toRemove = (int) (nearby.size() * localThinPercent);
         int removed = 0;
         for (Entity entity : nearby) {
             if (removed >= toRemove) break;
-            if (entity instanceof Item) {
-                entity.remove();
-                removed++;
-            } else if (isHostile(entity.getType())) {
-                entity.remove();
-                removed++;
+            if (entity instanceof Item || isHostile(entity.getType())) {
+                if (RegionTickTasks.dispatch(entity, () -> {
+                    if (entity.isValid()) {
+                        entity.remove();
+                    }
+                })) {
+                    removed++;
+                }
             }
         }
+        // Mili end
 
         player.sendMessage("§e[Mili] 检测到您周围实体过多，已清理 " + removed + " 个实体以缓解卡顿。");
     }
 
+    /**
+     * 把实体删除动作逐个派发到该实体所属 chunk 的属主 region tick 线程。
+     *
+     * <p>返回成功交付的数量（用于广播文案）；定位不到归属的实体本轮跳过。</p>
+     */
+    static int dispatchRemoval(final Collection<? extends Entity> targets) {
+        int dispatched = 0;
+        for (Entity entity : targets) {
+            // 只统计真正交付到属主线程的数量（定位失败的实体本轮跳过，不计入广播数字）
+            if (RegionTickTasks.dispatch(entity, () -> {
+                if (entity.isValid()) {
+                    entity.remove();
+                }
+            })) {
+                dispatched++;
+            }
+        }
+        return dispatched;
+    }
+
     private void clearGroundItems() {
-        LongAdder count = new LongAdder();
+        List<Item> items = new ArrayList<>();
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntities()) {
-                if (entity instanceof Item) {
-                    entity.remove();
-                    count.increment();
+                if (entity instanceof Item item) {
+                    items.add(item);
                 }
             }
         }
-        long c = count.sum();
+        // Mili start - fix: entity.remove() 同样受 moonrise 属主线程校验约束，而本方法由
+        // HubTaskScheduler 的虚拟线程触发；必须在属主 region tick 线程上执行删除。
+        int c = dispatchRemoval(items);
+        // Mili end
         if (c > 0) {
             Bukkit.broadcastMessage("§e[Mili] 内存不足，已清理 " + c + " 个地面物品。");
         }
     }
 
     private void clearHostileEntities() {
-        LongAdder count = new LongAdder();
+        List<Entity> hostiles = new ArrayList<>();
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntities()) {
                 if (isHostile(entity.getType())) {
-                    entity.remove();
-                    count.increment();
+                    hostiles.add(entity);
                 }
             }
         }
-        long c = count.sum();
+        // Mili start - fix: 同上，敌对实体删除必须发生在属主 region tick 线程。
+        int c = dispatchRemoval(hostiles);
+        // Mili end
         if (c > 0) {
             Bukkit.broadcastMessage("§e[Mili] TPS过低，已清理 " + c + " 个敌对实体。");
         }

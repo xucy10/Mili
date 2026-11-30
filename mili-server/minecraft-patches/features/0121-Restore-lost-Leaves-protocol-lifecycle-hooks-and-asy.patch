@@ -1,5 +1,5 @@
 From f4a41fe7639398b09375378705dc8c75e34e63e6 Mon Sep 17 00:00:00 2001
-From: t <t@t>
+From: xucy10 <someonm20141923@outlook.com>
 Date: Sat, 28 Nov 2026 12:23:34 +0800
 Subject: [PATCH 24/26] [PATCH] Restore lost Leaves protocol lifecycle hooks
  and async

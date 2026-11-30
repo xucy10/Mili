@@ -1,7 +1,16 @@
 package fun.bm.mili.lmili.thread.runtime.entity;
 
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Entity 依赖图 —— 表达 Entity 之间的依赖关系。
@@ -30,11 +39,15 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class EntityDependencyGraph {
 
+    // Mili start - perf: 原实现用 ConcurrentHashMap<Long, Set<Long>>，每个依赖边产生
+    // key/value/Set/元素共多个包装对象；而本图在 region tick 热路径上每 tick 新建并填充。
+    // 改为 fastutil 原始类型结构（key 为 long），语义不变。
     /** Entity 依赖关系：entityId -> 依赖此 Entity 的其他 Entity */
-    private final ConcurrentHashMap<Long, Set<Long>> dependencies = new ConcurrentHashMap<>();
+    private final Long2ObjectMap<LongSet> dependencies = new Long2ObjectOpenHashMap<>();
 
     /** Entity 被依赖关系：entityId -> 此 Entity 依赖的其他 Entity */
-    private final ConcurrentHashMap<Long, Set<Long>> dependents = new ConcurrentHashMap<>();
+    private final Long2ObjectMap<LongSet> dependents = new Long2ObjectOpenHashMap<>();
+    // Mili end
 
     /**
      * 添加依赖关系。
@@ -43,19 +56,19 @@ public final class EntityDependencyGraph {
      * @param dependency 被依赖者
      */
     public void addDependency(long dependent, long dependency) {
-        dependencies.computeIfAbsent(dependency, k -> ConcurrentHashMap.newKeySet()).add(dependent);
-        dependents.computeIfAbsent(dependent, k -> ConcurrentHashMap.newKeySet()).add(dependency);
+        this.dependencies.computeIfAbsent(dependency, k -> new LongOpenHashSet()).add(dependent);
+        this.dependents.computeIfAbsent(dependent, k -> new LongOpenHashSet()).add(dependency);
     }
 
     /**
      * 移除依赖关系。
      */
     public void removeDependency(long dependent, long dependency) {
-        Set<Long> deps = dependencies.get(dependency);
+        LongSet deps = this.dependencies.get(dependency);
         if (deps != null) {
             deps.remove(dependent);
         }
-        Set<Long> depts = dependents.get(dependent);
+        LongSet depts = this.dependents.get(dependent);
         if (depts != null) {
             depts.remove(dependency);
         }
@@ -65,7 +78,7 @@ public final class EntityDependencyGraph {
      * 获取依赖于指定 Entity 的所有 Entity。
      */
     public Set<Long> getDependents(long entityId) {
-        Set<Long> set = dependencies.get(entityId);
+        LongSet set = this.dependencies.get(entityId);
         return set != null ? Collections.unmodifiableSet(set) : Collections.emptySet();
     }
 
@@ -73,7 +86,7 @@ public final class EntityDependencyGraph {
      * 获取指定 Entity 依赖的所有 Entity。
      */
     public Set<Long> getDependencies(long entityId) {
-        Set<Long> set = dependents.get(entityId);
+        LongSet set = this.dependents.get(entityId);
         return set != null ? Collections.unmodifiableSet(set) : Collections.emptySet();
     }
 
@@ -82,10 +95,10 @@ public final class EntityDependencyGraph {
      */
     public void removeEntity(long entityId) {
         // 移除此 Entity 作为依赖者的关系
-        Set<Long> deps = dependents.remove(entityId);
+        LongSet deps = this.dependents.remove(entityId);
         if (deps != null) {
-            for (Long dep : deps) {
-                Set<Long> set = dependencies.get(dep);
+            for (final long dep : deps) {
+                LongSet set = this.dependencies.get(dep);
                 if (set != null) {
                     set.remove(entityId);
                 }
@@ -93,10 +106,10 @@ public final class EntityDependencyGraph {
         }
 
         // 移除此 Entity 作为被依赖者的关系
-        Set<Long> depts = dependencies.remove(entityId);
+        LongSet depts = this.dependencies.remove(entityId);
         if (depts != null) {
-            for (Long dept : depts) {
-                Set<Long> set = dependents.get(dept);
+            for (final long dept : depts) {
+                LongSet set = this.dependents.get(dept);
                 if (set != null) {
                     set.remove(entityId);
                 }
@@ -149,6 +162,83 @@ public final class EntityDependencyGraph {
                 inDegree.put(neighbor, newDegree);
                 if (newDegree == 0) {
                     queue.offer(neighbor);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * 原始类型拓扑排序 —— 语义同 {@link #topologicalSort(Collection)}，但全程使用 fastutil 原始容器，
+     * 避免热路径上每个实体/每条边产生 Long 装箱与 HashSet 包装对象。
+     *
+     * <p>实现为独立方法而非改写原方法：保留旧签名供非热路径/既有调用者使用；
+     * 本方法假定 {@code entityIds} 为不重复的 long 集合视图（通常来自
+     * {@code Long2ObjectMap.keySet()}），且图中不存在与外部实体相连的孤立依赖。</p>
+     */
+    public LongList topologicalSortPrimitive(LongSet entityIds) {
+        final int n = entityIds.size();
+        if (n == 0) {
+            return new LongArrayList(0);
+        }
+
+        // 1. 入参数组化 + id -> index（仅纳入入参集合内的节点，外部依赖自动忽略）
+        final long[] ids = new long[n];
+        final Long2IntMap index = new Long2IntOpenHashMap(n * 2);
+        index.defaultReturnValue(-1);
+        final int[] inDegree = new int[n];
+        final Long2ObjectMap<LongSet> adj = new Long2ObjectOpenHashMap<>(Math.max(8, n / 2));
+
+        int i = 0;
+        for (final long id : entityIds) {
+            ids[i] = id;
+            index.put(id, i);
+            i++;
+        }
+
+        // 2. 子图构建：dependent -> dependency 视为 dependency 先于 dependent
+        for (i = 0; i < n; i++) {
+            final LongSet deps = this.dependents.get(ids[i]);
+            if (deps == null) {
+                continue;
+            }
+            for (final long dep : deps) {
+                final int depIdx = index.get(dep);
+                if (depIdx < 0) {
+                    continue;
+                }
+                LongSet out = adj.get(dep);
+                if (out == null) {
+                    out = new LongOpenHashSet(2);
+                    adj.put(dep, out);
+                }
+                out.add(ids[i]);
+                inDegree[i]++;
+            }
+        }
+
+        // 3. Kahn BFS（FIFO 保持稳定序）
+        final LongArrayFIFOQueue queue = new LongArrayFIFOQueue(n);
+        for (i = 0; i < n; i++) {
+            if (inDegree[i] == 0) {
+                queue.enqueue(ids[i]);
+            }
+        }
+
+        final LongList result = new LongArrayList(n);
+        while (!queue.isEmpty()) {
+            final long current = queue.dequeueLong();
+            result.add(current);
+
+            final LongSet neighbors = adj.get(current);
+            if (neighbors == null) {
+                continue;
+            }
+            for (final long neighbor : neighbors) {
+                final int nIdx = index.get(neighbor);
+                if (nIdx >= 0 && --inDegree[nIdx] == 0) {
+                    queue.enqueue(neighbor);
                 }
             }
         }

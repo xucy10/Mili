@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mili Dev <dev@localhost>
+Date: Mon, 01 Jan 2026 00:00:00 +0800
+Subject: [PATCH] Mili: ensure region scheduler is up before POSTWORLD (sync LMili 34)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+RegionizedServer#init() 提前到 POSTWORLD 插件启用之前，且不再在 worlds 加载完成后重复调用（双重调度会抛异常）。
+
+---
+
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -673,6 +673,11 @@
+             collideTeam.setSeeFriendlyInvisibles(false); // Because we want to mimic them not being on a team at all
+         }
+         // Paper end - Configurable player collision; Handle collideRule team for player collision toggle
++        // Lmili start - region threading: bring the unified scheduler / public scheduler API up
++        // BEFORE POSTWORLD plugins are enabled, so plugin onEnable tasks go straight to the
++        // scheduler instead of being deferred onto the not-yet-running global tick queue.
++        io.papermc.paper.threadedregions.RegionizedServer.getInstance().init(); // Lmili - scheduler ready before POSTWORLD plugins
++        // Lmili end - region threading
+         this.server.enablePlugins(org.bukkit.plugin.PluginLoadOrder.POSTWORLD);
+         if (false) this.server.spark.registerCommandBeforePlugins(this.server); // Paper - spark // Lmili - Force disable builtin spark
+         if (false) this.server.spark.enableAfterPlugins(this.server); // Paper - spark // Lmili - Force disable builtin spark
+@@ -1392,7 +1397,8 @@
+             if (false) this.server.spark.enableBeforePlugins(); // Paper - spark // Lmili - Force disable builtin spark
+             // Folia start - region threading
+             if (true) {
+-                io.papermc.paper.threadedregions.RegionizedServer.getInstance().init(); // Folia - region threading - only after loading worlds
++                // Lmili - RegionizedServer#init() is invoked earlier in initPostWorld(), right before
++                // POSTWORLD plugins are enabled; do not repeat it here (double scheduling would throw).
+                 final long actualDoneTimeMs = System.currentTimeMillis() - org.bukkit.craftbukkit.Main.BOOT_TIME.toEpochMilli(); // Paper - Improve startup message
+                 LOGGER.info("Done ({})! For help, type \"help\"", String.format(java.util.Locale.ROOT, "%.3fs", actualDoneTimeMs / 1000.00D)); // Paper - Improve startup message
+                 for (;;) {

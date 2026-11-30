@@ -1,5 +1,8 @@
 package fun.bm.mili.lmili.thread.runtime.entity;
 
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -26,6 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>每个 Phase 内部可以并行，Phase 间需要同步。
  */
 public final class EntitySimulator {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     /** 线程池 */
     private final ExecutorService executor;
@@ -129,8 +134,12 @@ public final class EntitySimulator {
                     if (dependenciesSatisfied(entity.entityId(), phase)) {
                         tickFunction.tick(phase, entity);
                     }
-                } catch (Exception e) {
-                    // 记录错误但不中断
+                } catch (Throwable t) {
+                    // Mili start - fix: 原先 catch(Exception) 后完全静默（无任何日志），
+                    // 实体 Phase 异常无法观测且 Error 会杀死提交线程。改为记录并捕获 Throwable。
+                    LOGGER.error("[EntitySimulator] Phase {} tick failed for entity {}",
+                            phase, entity.entityId(), t);
+                    // Mili end
                 } finally {
                     // P3 缺口补齐：记录本实体已完成当前 Phase（dependenciesSatisfied 数据源）。
                     // 依赖未满足而跳过的情况也标记完成 —— Phase 间屏障（latch）保证全局推进，

@@ -97,8 +97,10 @@ public final class VirtualThreadPool {
         return virtualExecutor.submit(() -> {
             try {
                 task.run();
-            } catch (Exception e) {
-                LOGGER.error("[VirtualThreadPool-{}] Task execution error", name, e);
+            } catch (Throwable t) {
+                // Mili start - fix: 捕获 Throwable，防止 Error 终止虚拟线程且无日志
+                LOGGER.error("[VirtualThreadPool-{}] Task execution error", name, t);
+                // Mili end
             }
         });
     }
@@ -115,8 +117,15 @@ public final class VirtualThreadPool {
             try {
                 return task.call();
             } catch (Exception e) {
+                // Mili start - fix: 保留精确重抛（编译器 precise rethrow），仅记录
                 LOGGER.error("[VirtualThreadPool-{}] Task execution error", name, e);
+                // Mili end
                 throw e;
+            } catch (Error err) {
+                // Mili start - fix: Error 也必须记日志后再抛出，避免静默丢失
+                LOGGER.error("[VirtualThreadPool-{}] Task execution error", name, err);
+                // Mili end
+                throw err;
             }
         });
     }
@@ -134,8 +143,10 @@ public final class VirtualThreadPool {
         return scheduler.schedule(() -> {
             try {
                 task.run();
-            } catch (Exception e) {
-                LOGGER.error("[VirtualThreadPool-{}] Delayed task execution error", name, e);
+            } catch (Throwable t) {
+                // Mili start - fix: 延迟任务异常按约定捕获 Throwable
+                LOGGER.error("[VirtualThreadPool-{}] Delayed task execution error", name, t);
+                // Mili end
             } finally {
                 delayedTaskCount.decrement();
             }
@@ -185,8 +196,11 @@ public final class VirtualThreadPool {
             public void run() {
                 try {
                     task.run();
-                } catch (Exception e) {
-                    LOGGER.error("[VirtualThreadPool-{}] Periodic task error", name, e);
+                } catch (Throwable t) {
+                    // Mili start - fix: 周期任务（fixed-delay）异常按约定捕获 Throwable，
+                    // 否则一次 Error 会中断递归链，周期任务静默停摆
+                    LOGGER.error("[VirtualThreadPool-{}] Periodic task error", name, t);
+                    // Mili end
                 }
                 // 任务完成后，递归调度下一次
                 ScheduledFuture<?> future = scheduler.schedule(this, period, unit);
@@ -248,8 +262,11 @@ public final class VirtualThreadPool {
             virtualExecutor.submit(() -> {
                 try {
                     task.run();
-                } catch (Exception e) {
-                    LOGGER.error("[VirtualThreadPool-{}] Periodic task error", name, e);
+                } catch (Throwable t) {
+                    // Mili start - fix: 周期任务（fixed-rate）异常按约定捕获 Throwable，
+                    // 保证 state.tryMarkIdle() 与后续调度不被 Error 中断
+                    LOGGER.error("[VirtualThreadPool-{}] Periodic task error", name, t);
+                    // Mili end
                 } finally {
                     state.tryMarkIdle(); // RUNNING → IDLE，允许下次执行
                 }

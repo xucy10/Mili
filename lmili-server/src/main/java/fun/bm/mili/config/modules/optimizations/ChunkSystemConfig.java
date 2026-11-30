@@ -25,15 +25,15 @@ public class ChunkSystemConfig implements IConfigModule {
     public static boolean enabled = false;
 
     @ConfigInfo(name = "async-threads", comments = """
-            区块异步处理线程数""")
+            区块异步处理线程数""", range = {1, 64})
     public static int asyncThreads = 2;
 
     @ConfigInfo(name = "max-async-queue-size", comments = """
-            异步区块操作队列的最大长度""")
+            异步区块操作队列的最大长度""", range = {1, 50000})
     public static int maxAsyncQueueSize = 500;
 
     @ConfigInfo(name = "max-async-ops-per-cycle", comments = """
-            每轮异步处理最多执行的操作数""")
+            每轮异步处理最多执行的操作数""", range = {1, 10000})
     public static int maxAsyncOpsPerCycle = 20;
 
     @ConfigInfo(name = "async-time-budget-ns", comments = """
@@ -41,15 +41,15 @@ public class ChunkSystemConfig implements IConfigModule {
     public static long asyncTimeBudgetNs = 10_000_000L;
 
     @ConfigInfo(name = "max-loaded-chunks", comments = """
-            单世界允许同时加载的最大区块数""")
+            单世界允许同时加载的最大区块数""", range = {1, 50000})
     public static int maxLoadedChunks = 800;
 
     @ConfigInfo(name = "unload-safety-margin", comments = """
-            卸载阈值的安全系数（实际卸载下限 = max-loaded-chunks × 该系数）""")
+            卸载阈值的安全系数（实际卸载下限 = max-loaded-chunks × 该系数）""", range = {0.0, 1.0})
     public static double unloadSafetyMargin = 0.85;
 
     @ConfigInfo(name = "hot-chunk-radius", comments = """
-            玩家周围的「热区块」判定半径（区块数）""")
+            玩家周围的「热区块」判定半径（区块数）""", range = {0, 64})
     public static int hotChunkRadius = 6;
 
     @ConfigInfo(name = "dynamic-view-distance", comments = """
@@ -57,27 +57,27 @@ public class ChunkSystemConfig implements IConfigModule {
     public static boolean dynamicViewDistance = false;
 
     @ConfigInfo(name = "min-view-distance", comments = """
-            动态视距的最小值""")
+            动态视距的最小值""", range = {2, 32})
     public static int minViewDistance = 4;
 
     @ConfigInfo(name = "max-view-distance", comments = """
-            动态视距的最大值""")
+            动态视距的最大值""", range = {2, 32})
     public static int maxViewDistance = 16;
 
     @ConfigInfo(name = "vd-decrease-threshold", comments = """
-            平均负载高于该值时下调视距""")
+            平均负载高于该值时下调视距""", range = {0.0, 100.0})
     public static double vdDecreaseThreshold = 50.0;
 
     @ConfigInfo(name = "vd-increase-threshold", comments = """
-            平均负载低于该值时上调视距""")
+            平均负载低于该值时上调视距""", range = {0.0, 100.0})
     public static double vdIncreaseThreshold = 10.0;
 
     @ConfigInfo(name = "unload-cooldown-ticks", comments = """
-            两次卸载之间的冷却时间（tick）""")
+            两次卸载之间的冷却时间（tick）""", range = {0, 10000})
     public static int unloadCooldownTicks = 60;
 
     @ConfigInfo(name = "preload-radius", comments = """
-            预加载区域的半径（区块数）""")
+            预加载区域的半径（区块数）""", range = {0, 64})
     public static int preloadRadius = 3;
 
     @ConfigInfo(name = "enable-metrics", comments = """

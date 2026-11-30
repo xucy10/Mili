@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mili Dev <dev@localhost>
+Date: Mon, 01 Jan 2026 00:00:00 +0800
+Subject: [PATCH] Mili: add CraftScheduler.miliUnregisterRunner bridge hook
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CraftScheduler gains the miliUnregisterRunner(int) hook used by
+BukkitSchedulerBridge to clear the runners view when an LMili-side
+task terminates (natural completion / chain stop / submission rejected).
+Without it getPendingTasks()/isQueued(int) would report stale entries
+and the runners map would grow unboundedly.
+
+---
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -524,6 +524,19 @@ public class CraftScheduler implements BukkitScheduler {
+         task.setNextRun(this.currentTick + delay);
+         this.addTask(task);
+         return task;
+     }
+ 
++    /**
++     * Mili start - fix: 桥接后任务由 LMili 调度执行，区域模型下没有 heartbeat 来清理
++     * {@code runners} 视图；若只注册不注销，{@link #getPendingTasks()}、
++     * {@link #isQueued(int)} 会误报且条目持续累积（每次 runTask 一条）。任务终结
++     * （自然完成/链终止/提交被拒）时由 BukkitSchedulerBridge 调用此方法。
++     */
++    public final void miliUnregisterRunner(final int taskId) {
++        if (taskId > 0) {
++            this.runners.remove(taskId);
++        }
++    }
++    // Mili end
++
+     private static void validate(final Plugin plugin, final Object task) {
+         Preconditions.checkArgument(plugin != null, "Plugin cannot be null");
+         Preconditions.checkArgument(task instanceof Runnable || task instanceof Consumer || task instanceof Callable, "Task must be Runnable, Consumer, or Callable");

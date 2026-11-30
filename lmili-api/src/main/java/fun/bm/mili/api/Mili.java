@@ -84,6 +84,9 @@ public final class Mili {
         public void runAsync(@NotNull Runnable task) { }
 
         @Override
+        public void runDelayed(@NotNull Runnable task, long delay, @NotNull java.util.concurrent.TimeUnit unit) { }
+
+        @Override
         @NotNull
         public String version() { return "noop"; }
     }

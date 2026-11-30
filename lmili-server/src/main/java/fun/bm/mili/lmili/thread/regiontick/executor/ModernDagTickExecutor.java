@@ -3,6 +3,7 @@ package fun.bm.mili.lmili.thread.regiontick.executor;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickContext;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickExecutor;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickSlice;
+import fun.bm.mili.lmili.thread.regiontick.RegionTickSliceExecution;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickWorker;
 import fun.bm.mili.lmili.thread.regiontick.dag.CompiledDag;
 import fun.bm.mili.lmili.thread.regiontick.dag.SystemGraph;
@@ -72,8 +73,25 @@ public final class ModernDagTickExecutor implements RegionTickExecutor {
     /** 编译后的 DAG 缓存 */
     private volatile CompiledDag cachedDag;
 
+    // Mili start - fix: DagExecutionEngine 无实例状态（仅静态 LOGGER），
+    // 原先每个 slice 都 new 一个，改为共享单例；多 region 并发调用安全。
+    private final DagExecutionEngine sharedExecutionEngine = new DagExecutionEngine();
+    // Mili end
+
     /** 上次编译时的图版本 */
     private volatile int lastGraphVersion = -1;
+
+    // Mili start - fix: DAG 编译失败此前只写 error 日志，既无计数也无最近原因，
+    // 一旦发生就只剩日志里的一行、指标上完全看不见（C5）。改为显式计数 + 最近原因。
+    /** 累计编译失败次数（含回退到旧 DAG / 直接回退执行器两种情形）。 */
+    private final java.util.concurrent.atomic.LongAdder compilationFailures = new java.util.concurrent.atomic.LongAdder();
+
+    /** 最近一次编译失败的原因（诊断用，可为 null）。 */
+    private volatile String lastCompilationFailure;
+
+    /** 最近一次编译失败的 nanoTime（用于判断新鲜度）。 */
+    private volatile long lastCompilationFailureNs;
+    // Mili end
 
     /**
      * Scope 包装器 — 保存系统注册时的 scope 信息。
@@ -163,6 +181,47 @@ public final class ModernDagTickExecutor implements RegionTickExecutor {
             throw new IllegalStateException("Failed to obtain system handle for: " + profile.name());
         }
         scopeMap.put(handle.id(), new ScopeWrapper(profile.name(), scope, rawExec));
+    }
+
+    /**
+     * Mili 扩展：把「本次 slice 的真实 chunk tick」注册为 DAG 节点。
+     *
+     * <p>历史缺陷：DAG 基础设施虽完整，但生产路径 {@code systemGraph.systemCount() == 0}，
+     * 每次 slice 都直接走 fallback —— DAG 从未参与真实 tick。本方法补上这最后一环：
+     * 节点执行体从 {@link CompiledDag.DagExecutionContext#execution()} 取回本次的
+     * worker / slice / context，交给 {@code fallbackExecutor}（即 {@link LMiliTickExecutor}）
+     * 执行真正的 chunk tick。</p>
+     *
+     * <p><b>语义等价性</b>：节点 regionId 声明为 {@link CompiledDag#GLOBAL_REGION_ID}，
+     * 经 {@code CompositeNodeScheduler}/{@code SameRegionNodeScheduler} 判定为同线程快路径
+     * （当前 region tick 线程内联），因此执行时机与原先的直接调用一致，不引入跨线程 tick。</p>
+     *
+     * <p><b>失败语义</b>：若节点执行时拿不到 slice 绑定（不应发生），直接抛异常让 DAG
+     * fail —— 调用方可通过完成阶段观察到，不会静默漏 tick。</p>
+     *
+     * @param name    系统名（必须与 {@code profile.name()} 一致）
+     * @param profile 系统声明（资源访问模式/优先级）
+     */
+    public void registerSliceExecutionSystem(
+            final @NotNull String name,
+            final @NotNull fun.bm.mili.lmili.thread.regiontick.dag.SystemProfile profile
+    ) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(profile, "profile");
+        if (!name.equals(profile.name())) {
+            throw new IllegalArgumentException(
+                    "System name mismatch: name='" + name + "', profile.name()='" + profile.name() + "'");
+        }
+        this.systemGraph.register(profile, CompiledDag.GLOBAL_REGION_ID, ctx -> {
+            final RegionTickSliceExecution execution = ctx.execution();
+            if (execution == null) {
+                throw new IllegalStateException(
+                        "DAG slice node '" + name + "' executed without a bound slice execution");
+            }
+            this.fallbackExecutor.executeSlice(execution.worker(), execution.slice(), execution.context());
+        });
+        LOGGER.info("[ModernDagTickExecutor] Slice execution system '{}' registered (real chunk tick via DAG)",
+                name);
     }
 
     /**
@@ -297,9 +356,15 @@ public final class ModernDagTickExecutor implements RegionTickExecutor {
         }
 
         // 使用新引擎执行 —— 节点派发由 NodeScheduler 按 regionId 路由
-        DagExecutionEngine engine = new DagExecutionEngine();
-        DagExecutionEngine.TaskHandle handle = engine.execute(
-                dag, nodeScheduler, context.getCurrentTick(), context, tickCtx);
+        // Mili start - fix: 复用无状态执行引擎，避免每 slice 分配对象
+        // Mili start - 真实 tick 执行接线：把本次的 worker / slice / context 随 DAG
+        // 提交传入，节点才能取回真正要处理的工作单元（否则只能空转或旁路回退）。
+        final RegionTickSliceExecution sliceExecution =
+                new RegionTickSliceExecution(worker, slice, context);
+        // Mili end
+        DagExecutionEngine.TaskHandle handle = this.sharedExecutionEngine.execute(
+                dag, nodeScheduler, context.getCurrentTick(), context, tickCtx, sliceExecution);
+        // Mili end
 
         // 返回完成阶段 —— DAG 完成必须可观察
         return handle.completion();
@@ -326,8 +391,14 @@ public final class ModernDagTickExecutor implements RegionTickExecutor {
                 cachedDag = dag;
                 lastGraphVersion = systemGraph.version();
                 return dag;
-            } catch (Exception e) {
-                LOGGER.error("[ModernDagTickExecutor] DAG compilation failed", e);
+            } catch (Throwable t) {
+                // Mili start - fix: 编译失败回退旧 DAG 的兜底也按约定捕获 Throwable；
+                // 同时记录计数与最近原因，避免“静默降级”。
+                LOGGER.error("[ModernDagTickExecutor] DAG compilation failed", t);
+                compilationFailures.increment();
+                lastCompilationFailure = t.toString();
+                lastCompilationFailureNs = System.nanoTime();
+                // Mili end
                 // 返回旧的 DAG（如果有的话）
                 return cachedDag;
             }
@@ -360,4 +431,21 @@ public final class ModernDagTickExecutor implements RegionTickExecutor {
     public int getSystemCount() {
         return systemGraph.systemCount();
     }
+
+    // Mili start - fix: DAG 可观测性——编译失败计数与最近原因（接入诊断面板/命令）。
+    /** 累计 DAG 编译失败次数。 */
+    public long getCompilationFailureCount() {
+        return compilationFailures.sum();
+    }
+
+    /** 最近一次 DAG 编译失败原因，未发生过时返回 null。 */
+    public @Nullable String getLastCompilationFailure() {
+        return lastCompilationFailure;
+    }
+
+    /** 最近一次 DAG 编译失败的 nanoTime；未发生时返回 0。 */
+    public long getLastCompilationFailureNs() {
+        return lastCompilationFailureNs;
+    }
+    // Mili end
 }

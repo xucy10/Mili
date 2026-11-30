@@ -32,6 +32,9 @@ public record ControlPanelSnapshot(
         boolean policyFrozen,
         int auditEntries,
         long budgetRejections,
-        long agingPromotions
+        long agingPromotions,
+        // Mili start - fix(P0): 配置不可行 fail-open 放行次数（与真实超支拒绝区分）
+        long budgetStarveOpens
+        // Mili end
 ) {
 }

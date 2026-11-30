@@ -43,44 +43,44 @@ public final class TPSStabilityConfig implements IConfigModule {
     /**
      * 目标 TPS。
      */
-    @ConfigInfo(name = "target-tps", comments = "目标 TPS")
+    @ConfigInfo(name = "target-tps", comments = "目标 TPS", range = {1.0, 20.0})
     public static volatile double targetTps = 20.0;
 
     /**
      * 降级阈值：TPS 低于此值开始降级。
      */
-    @ConfigInfo(name = "degrade-threshold", comments = "降级阈值：TPS 低于此值开始降级")
+    @ConfigInfo(name = "degrade-threshold", comments = "降级阈值：TPS 低于此值开始降级", range = {1.0, 20.0})
     public static volatile double degradeThreshold = 19.0;
 
     /**
      * 恢复阈值：TPS 高于此值恢复正常。
      */
-    @ConfigInfo(name = "recovery-threshold", comments = "恢复阈值：TPS 高于此值恢复正常")
+    @ConfigInfo(name = "recovery-threshold", comments = "恢复阈值：TPS 高于此值恢复正常", range = {1.0, 20.0})
     public static volatile double recoveryThreshold = 19.5;
 
     /**
      * 轻度降级阈值：TPS 低于此值进入轻度降级。
      */
-    @ConfigInfo(name = "light-degrade-threshold", comments = "轻度降级阈值：TPS 低于此值进入轻度降级")
+    @ConfigInfo(name = "light-degrade-threshold", comments = "轻度降级阈值：TPS 低于此值进入轻度降级", range = {1.0, 20.0})
     public static volatile double lightDegradeThreshold = 18.0;
 
     /**
      * 中度降级阈值：TPS 低于此值进入中度降级。
      */
-    @ConfigInfo(name = "moderate-degrade-threshold", comments = "中度降级阈值：TPS 低于此值进入中度降级")
+    @ConfigInfo(name = "moderate-degrade-threshold", comments = "中度降级阈值：TPS 低于此值进入中度降级", range = {1.0, 20.0})
     public static volatile double moderateDegradeThreshold = 15.0;
 
     /**
      * 重度降级阈值：TPS 低于此值进入重度降级。
      */
-    @ConfigInfo(name = "severe-degrade-threshold", comments = "重度降级阈值：TPS 低于此值进入重度降级")
+    @ConfigInfo(name = "severe-degrade-threshold", comments = "重度降级阈值：TPS 低于此值进入重度降级", range = {1.0, 20.0})
     public static volatile double severeDegradeThreshold = 12.0;
 
     /**
      * 实体数量限制比例（0.0-1.0）。
      * 当 TPS 低于中度降级阈值时，限制实体数量。
      */
-    @ConfigInfo(name = "max-entity-limit-ratio", comments = "实体数量限制比例（0.0-1.0），当 TPS 低于中度降级阈值时生效")
+    @ConfigInfo(name = "max-entity-limit-ratio", comments = "实体数量限制比例（0.0-1.0），当 TPS 低于中度降级阈值时生效", range = {0.0, 1.0})
     public static volatile double maxEntityLimitRatio = 0.75;
 
     /**
@@ -93,13 +93,13 @@ public final class TPSStabilityConfig implements IConfigModule {
     /**
      * 最低视距（当 TPS 降低时不会低于此值）。
      */
-    @ConfigInfo(name = "min-view-distance", comments = "最低视距")
+    @ConfigInfo(name = "min-view-distance", comments = "最低视距", range = {2, 32})
     public static volatile int minViewDistance = 4;
 
     /**
      * 最高视距（正常情况下的视距）。
      */
-    @ConfigInfo(name = "max-view-distance", comments = "最高视距")
+    @ConfigInfo(name = "max-view-distance", comments = "最高视距", range = {2, 32})
     public static volatile int maxViewDistance = 12;
 
     /**

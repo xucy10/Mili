@@ -1,6 +1,7 @@
 package fun.bm.mili.api.internal;
 
 import com.mojang.logging.LogUtils;
+import fun.bm.mili.api.CancellableTask;
 import fun.bm.mili.api.EntityScheduler;
 import fun.bm.mili.api.EntityTaskContext;
 import fun.bm.mili.api.MiliUsageTracker;
@@ -11,6 +12,7 @@ import fun.bm.mili.lmili.api.identity.PluginIdentityManager;
 import fun.bm.mili.lmili.thread.scheduler.PluginSchedulerBridge;
 import fun.bm.mili.lmili.thread.scheduler.api.MiliScheduler;
 import fun.bm.mili.lmili.thread.scheduler.api.RegionTask;
+import fun.bm.mili.lmili.thread.scheduler.api.TaskHandle;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -25,6 +27,7 @@ import org.slf4j.Logger;
 import java.lang.ref.WeakReference;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -79,6 +82,9 @@ public final class PublicSchedulerAdapter implements Scheduler {
         try {
             PluginSchedulerBridge.submit(owner, RegionTask.builder(regionId)
                     .name("mili-public-runAt")
+                    // 携带 Folia 区域上下文，使 carrier worker 执行前能重建 ticking region / worldData
+                    .regionContext(new RegionTask.RegionContext(level,
+                            (int) (regionId & 0xFFFFFFFFL), (int) (regionId >>> 32)))
                     .task((Runnable) () -> {
                         if (pluginName != null) MiliUsageTracker.setCurrentPlugin(pluginName);
                         try {
@@ -98,12 +104,19 @@ public final class PublicSchedulerAdapter implements Scheduler {
 
     @Override
     public void runAsync(@NotNull final Runnable task) {
+        // Mili start - fix: 句柄版本是唯一实现路径，void 版本只委莘以避免两套包装逻辑
+        this.runAsyncCancellable(task);
+        // Mili end
+    }
+
+    @Override
+    public @NotNull CancellableTask runAsyncCancellable(@NotNull final Runnable task) {
         Objects.requireNonNull(task, "task");
         final PluginId owner = resolveOwner();
         final String pluginName = resolveCallingPluginName();
 
         try {
-            PluginSchedulerBridge.submit(owner, RegionTask.builder(-1L)
+            final TaskHandle handle = PluginSchedulerBridge.submit(owner, RegionTask.builder(RegionTask.ASYNC_REGION_ID)
                     .name("mili-public-runAsync")
                     .task((Runnable) () -> {
                         if (pluginName != null) MiliUsageTracker.setCurrentPlugin(pluginName);
@@ -115,13 +128,99 @@ public final class PublicSchedulerAdapter implements Scheduler {
                         }
                     })
                     .build());
+            return new BridgeCancellableTask(handle);
         } catch (final SecurityException e) {
             LOGGER.warn("[MiliScheduler] runAsync rejected: {}", e.getMessage());
+            return BridgeCancellableTask.CANCELLED;
+        }
+    }
+
+    @Override
+    public void runDelayed(@NotNull final Runnable task, final long delay, @NotNull final TimeUnit unit) {
+        // Mili start - fix: 与 runAsync 同理，句柄版本为唯一实现路径
+        this.runDelayedCancellable(task, delay, unit);
+        // Mili end
+    }
+
+    @Override
+    public @NotNull CancellableTask runDelayedCancellable(@NotNull final Runnable task,
+                                                          final long delay,
+                                                          @NotNull final TimeUnit unit) {
+        Objects.requireNonNull(task, "task");
+        Objects.requireNonNull(unit, "unit");
+        if (delay < 0) throw new IllegalArgumentException("delay must be >= 0");
+
+        final PluginId owner = resolveOwner();
+        final String pluginName = resolveCallingPluginName();
+
+        try {
+            // Mili start - fix: 真实延迟路径 —— 任务到期前不进任何执行队列，不占线程；
+            // 经桥接进入权威调度器，生命周期/配额/禁用联锁与 runAsync 一致。
+            final TaskHandle handle = PluginSchedulerBridge.submitDelayed(owner,
+                    RegionTask.builder(RegionTask.ASYNC_REGION_ID)
+                    .name("mili-public-runDelayed")
+                    .task((Runnable) () -> {
+                        if (pluginName != null) MiliUsageTracker.setCurrentPlugin(pluginName);
+                        MiliUsageTracker.markUsage();
+                        try {
+                            task.run();
+                        } finally {
+                            MiliUsageTracker.clearCurrentPlugin();
+                        }
+                    })
+                    .build(), delay, unit);
+            return new BridgeCancellableTask(handle);
+            // Mili end
+        } catch (final SecurityException e) {
+            LOGGER.warn("[MiliScheduler] runDelayed rejected: {}", e.getMessage());
+            return BridgeCancellableTask.CANCELLED;
         }
     }
 
     @Override
     public @NotNull String version() { return VERSION; }
+
+    // ---- cancellable handle ---------------------------------------------
+
+    /**
+     * Mili start - fix: 把桥接返回的内部 {@link TaskHandle} 适配为公开
+     * {@link CancellableTask}，使 {@code Mili.scheduler()} 这条最短路径也具备
+     * 可取消 / 可查询能力（此前只能 fire-and-forget）。
+     */
+    private static final class BridgeCancellableTask implements CancellableTask {
+
+        /** 提交被拒（未注册/已禁用/配额满）时的终态句柄。 */
+        private static final CancellableTask CANCELLED = new CancellableTask() {
+            @Override public boolean cancel() { return false; }
+            @Override public boolean isCancelled() { return true; }
+            @Override public boolean isDone() { return true; }
+        };
+
+        private final TaskHandle delegate;
+
+        private BridgeCancellableTask(@NotNull final TaskHandle delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean cancel() {
+            return this.delegate.cancel();
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return this.delegate.state() == TaskHandle.State.CANCELLED;
+        }
+
+        @Override
+        public boolean isDone() {
+            final TaskHandle.State state = this.delegate.state();
+            return state == TaskHandle.State.COMPLETED
+                    || state == TaskHandle.State.FAILED
+                    || state == TaskHandle.State.CANCELLED;
+        }
+    }
+    // Mili end
 
     // ---- entity scheduler (inner class) ----------------------------------
 
