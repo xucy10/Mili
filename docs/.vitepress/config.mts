@@ -11,9 +11,9 @@ export default defineConfig({
   base,
   cleanUrls: true,
   lastUpdated: true,
-  head: [['link', { rel: 'icon', href: `${base}logo.svg` }]],
+  head: [['link', { rel: 'icon', href: 'https://raw.githubusercontent.com/xucy10/Mili/master/docs/mili-logo.png' }]],
   themeConfig: {
-    logo: '/logo.svg',
+    logo: 'https://raw.githubusercontent.com/xucy10/Mili/master/docs/mili-logo.png',
     nav: [
       { text: '指南', link: '/guide/introduction' },
       { text: 'Wiki', link: '/WIKI' },

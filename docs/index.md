@@ -6,7 +6,7 @@ hero:
   text: 基于 Folia 的高性能 Minecraft 服务端核心
   tagline: 面向生电服与技术服的性能优化与生态兼容。Minecraft 26.2 · JDK 25+ · Rust edition 2024 · GPL-3.0
   image:
-    src: /logo.svg
+    src: https://raw.githubusercontent.com/xucy10/Mili/master/docs/mili-logo.png
     alt: Mili Logo
   actions:
     - theme: brand
