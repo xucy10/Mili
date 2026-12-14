@@ -13,6 +13,7 @@ import fun.bm.mili.utils.*;
 import fun.bm.mili.villager.VillagerOptimizer;
 import org.bukkit.plugin.Plugin;
 
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -55,6 +56,24 @@ public final class MiliOptimizations {
 
     private MiliOptimizations() {}
 
+    /**
+     * Mili start - fix: per-module initialisation guard. Runs one subsystem and converts any
+     * failure into a warning, so a single broken module can no longer silently disable every
+     * optimisation that comes after it (the original failure mode: LagRemover's logger threw,
+     * the exception escaped init(), and only "[Mili] Self-bootstrap failed" was logged while
+     * the server kept running with the entire optimisation stack off).
+     */
+    private static void initModule(String name, Runnable moduleInit) {
+        try {
+            moduleInit.run();
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING,
+                    "[Mili] Optimization module '" + name + "' failed to initialize; continuing without it",
+                    t);
+        }
+    }
+    // Mili end
+
     public static void init(Plugin plugin) {
         // Mili start - fix: idempotent entry point (see INITIALIZED).  This is also where
         // the shutdown hook is registered: shutdown() previously had zero callers anywhere
@@ -69,40 +88,41 @@ public final class MiliOptimizations {
                 new Thread(MiliOptimizations::shutdown, "Mili-Optimizations-Shutdown"));
         // Mili end
         // Mili start - unified runtime: scheduler + worker pool must be up before any
-        // subsystem that submits region work (fix.md §19 phase 1).
-        fun.bm.mili.scheduler.FoliaSchedulerAdapter.init();
+        // subsystem that submits region work (fix.md §19 phase 1). Isolated like every other
+        // module so its failure cannot abort the stack either.
+        initModule("scheduler", fun.bm.mili.scheduler.FoliaSchedulerAdapter::init);
         // Mili end
 
         // 核心延迟缓解
-        LagRemover.init(plugin);
+        initModule("LagRemover", () -> LagRemover.init(plugin));
 
         // 村民优化
         if (VillagerOptimizerConfig.enabled) {
-            VillagerOptimizer.init(plugin);
+            initModule("VillagerOptimizer", () -> VillagerOptimizer.init(plugin));
         }
 
         // 区块系统
         if (ChunkSystemConfig.enabled) {
-            MiliChunkSystem.init(plugin);
+            initModule("MiliChunkSystem", () -> MiliChunkSystem.init(plugin));
         }
 
         // 区域管理
         if (RegionBalancerConfig.enabled || ChunkSystemConfig.enabled) {
-            ChunkRegionBridge.init();
+            initModule("ChunkRegionBridge", ChunkRegionBridge::init);
         }
         if (RegionBalancerConfig.enabled) {
-            RegionBalancer.init();
-            SmartRegionManager.init();
+            initModule("RegionBalancer", RegionBalancer::init);
+            initModule("SmartRegionManager", SmartRegionManager::init);
         }
 
         // 网络优化
         if (NetworkOptimizerConfig.enabled) {
-            NetworkOptimizer.init();
+            initModule("NetworkOptimizer", NetworkOptimizer::init);
         }
 
         // 生电优化
         if (TechnicalMCOptimizerConfig.enabled) {
-            TechnicalMCOptimizer.init();
+            initModule("TechnicalMCOptimizer", TechnicalMCOptimizer::init);
         }
 
         // Mili start - fix: DynamicViewDistanceManager.tick() had zero callers, so the
@@ -110,7 +130,7 @@ public final class MiliOptimizations {
         // runs on the first region tick — worlds and the global scheduler are both ready —
         // whereas config load can happen before either exists.
         if (DynamicViewDistanceConfig.enabled) {
-            DynamicViewDistanceConfig.startTicking();
+            initModule("DynamicViewDistance", DynamicViewDistanceConfig::startTicking);
         }
         // Mili end
 
@@ -118,7 +138,7 @@ public final class MiliOptimizations {
         // which may precede PluginManager availability. Retry here so a failure at that point
         // degrades to "slightly late" instead of "silently off for everyone who joins later".
         if (IoThreadKeepaliveConfig.enabled) {
-            IoThreadKeepaliveConfig.ensureListener();
+            initModule("IoThreadKeepalive", IoThreadKeepaliveConfig::ensureListener);
         }
         // Mili end
 

@@ -29,6 +29,7 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
 
 /**
  * Advanced villager AI optimizer combining LaggRemover and VillagerLobotomizer features.
@@ -124,7 +125,10 @@ public final class VillagerOptimizer implements Listener {
         }, 5L, 5L);
         // Mili end
 
-        activePlugin.getLogger().info("[Mili] VillagerOptimizer initialized");
+        // Mili start - fix: same trap as LagRemover — the internal stub plugin's logger is
+        // not safe to use; log through the shared Mili logger instead.
+        Logger.getLogger("Mili").info("[Mili] VillagerOptimizer initialized");
+        // Mili end
     }
 
     // Mili start - fix: Folia migration helper — run a villager mutation on the region thread

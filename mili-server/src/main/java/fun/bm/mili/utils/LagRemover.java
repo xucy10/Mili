@@ -13,6 +13,7 @@ import org.bukkit.plugin.Plugin;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.logging.Logger;
 
 /**
  * Lag removal system based on LaggRemover features.
@@ -162,7 +163,13 @@ public final class LagRemover {
         }, 1200L, 1200L);
         // Mili end
 
-        activePlugin.getLogger().info("[Mili] LagRemover initialized");
+        // Mili start - fix: never log through the internal stub plugin. Its PluginLogger
+        // resolves the owning server via MinecraftInternalPlugin#getServer(), so a stub that
+        // does not back a real logger turns this line into an exception that aborts the whole
+        // MiliOptimizations bootstrap (issue: "Self-bootstrap failed"). Use the shared Mili
+        // logger, matching MiliOptimizations.
+        Logger.getLogger("Mili").info("[Mili] LagRemover initialized");
+        // Mili end
     }
 
     private void unloadEmptyChunks() {

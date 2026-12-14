@@ -109,7 +109,13 @@ public class MinecraftInternalPlugin extends PluginBase {
 
     @Override
     public Server getServer() {
-        throw new UnsupportedOperationException("Not supported.");
+        // Luminol/Mili start - fix: this stub is the owner for Mili's internal scheduler
+        // submissions (FoliaSchedulerAdapter#scheduleBootstrap, global keepalive, bots, ...),
+        // and PluginLogger resolves its owning server through this method. Returning the live
+        // server keeps getLogger() usable; throwing here made every code path that logs via the
+        // internal plugin fail with UnsupportedOperationException("Not supported.").
+        return org.bukkit.Bukkit.getServer();
+        // Luminol/Mili end
     }
 
     @Override
