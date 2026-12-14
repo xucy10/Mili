@@ -34,7 +34,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      RUST_TARGETS: x86_64-pc-windows-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      # Must stay in sync with rustStagedName() and RustBridge: the staged names are
+      # mili_optimizer.dll, libmili_optimizer.so and libmili_optimizer_aarch64.so.
+      # The *-musl triplets produce none of those - cargo reports success but emits no
+      # artifact, and aarch64 would land on the generic .so name and overwrite x86_64 -
+      # which is why the shipped jar only ever contained the .dll.
+      RUST_TARGETS: x86_64-pc-windows-gnu,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -72,15 +77,29 @@ jobs:
           git status --porcelain --untracked-files=all || true
           ls -la .gradle/caches || true
 
+      # Fail fast on malformed patches. A hand-edited hunk body whose `@@ -a,b +c,d @@`
+      # counts are stale makes `git am` abort with "corrupt patch at ...", which is
+      # expensive to debug after the full patch pipeline has already run.
+      # Only the two directories whose patches are actually applied are checked strictly.
+      # `todo/` and `unpatched/` are parking areas and are deliberately not applied, so a
+      # work-in-progress patch there must not fail the build.
+      - name: Validate patch files
+        run: |
+          set -eux
+          python3 scripts/check_patch_hunks.py \
+            mili-server/minecraft-patches/features \
+            mili-server/paper-patches/features
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: 25
 
-      # repo.menthamc.org (the original home of the hyacinthusweight plugin) is offline/parked,
+      # xucy10/Milihyacinthus is a paperweight fork rebranded to the vanilla
+      # io.papermc.paperweight plugin ids; repo.menthamc.org is offline/parked,
       # so the plugin must be published to mavenLocal from source before any gradle task can resolve it.
-      - name: Publish Hyacinthusweight plugin to mavenLocal
+      - name: Publish Milihyacinthus (paperweight fork) to mavenLocal
         run: |
           set -eux
           git clone --depth 1 https://github.com/xucy10/Milihyacinthus.git hyacinthusweight-src
@@ -90,17 +109,33 @@ jobs:
           cd ..
           rm -rf hyacinthusweight-src
 
-      - name: Download Hyacinthusclip
+      - name: Download Riceear (Hyacinthusclip fork)
         run: |
           mkdir -p libs
-          CLIP_VERSION=$(grep clipVersion gradle.properties | cut -d= -f2)
-          echo "Downloading hyacinthusclip v${CLIP_VERSION}"
-          curl -sL "https://github.com/xucy10/Hyacinthusclip/releases/download/v${CLIP_VERSION}/hyacinthusclip-${CLIP_VERSION}.jar" -o libs/hyacinthusclip.jar
-          if [ ! -s libs/hyacinthusclip.jar ]; then
-            echo "ERROR: Failed to download hyacinthusclip jar"
+          # Anchored + first-match on purpose: gradle.properties comments may
+          # legitimately mention these property names, and an unanchored grep
+          # once folded a comment into CLIP_VERSION -> multiline URL -> curl
+          # exit 3 (bad/illegal URL format).
+          CLIP_VERSION=$(grep '^clipVersion=' gradle.properties | head -n1 | cut -d= -f2-)
+          RICEEAR_SHA256=$(grep '^riceearSha256=' gradle.properties | head -n1 | cut -d= -f2-)
+          echo "Downloading riceear v${CLIP_VERSION}"
+          curl -sL --retry 3 "https://github.com/xucy10/Hyacinthusclip/releases/download/v${CLIP_VERSION}/riceear-${CLIP_VERSION}.jar" -o libs/riceear.jar
+          if [ ! -s libs/riceear.jar ]; then
+            echo "ERROR: Failed to download riceear jar"
             exit 1
           fi
-          ls -la libs/hyacinthusclip.jar
+          # The v3.0.18 tag shipped two different binaries under two asset names:
+          # hyacinthusclip-3.0.18.jar (2026-09-13, pre-2741279f0, resolves library
+          # patch data against the vanilla bundler and crashes first launches with
+          # NoSuchFileException - see issue #30) and riceear-3.0.18.jar
+          # (2026-09-14, fixed). Pin the exact binary so a re-upload or asset-name
+          # change cannot silently regress the launcher.
+          if [ -n "$RICEEAR_SHA256" ]; then
+            echo "$RICEEAR_SHA256  libs/riceear.jar" | sha256sum -c -
+          else
+            echo "WARN: riceearSha256 not set in gradle.properties - skipping launcher integrity check"
+          fi
+          ls -la libs/riceear.jar
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -157,8 +192,12 @@ jobs:
 
       - name: Build Rust Optimizer (cross targets)
         env:
-          RUST_TARGETS: x86_64-pc-windows-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
+          RUST_TARGETS: x86_64-pc-windows-gnu,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
+          # aarch64-linux-gnu-gcc is what links the aarch64 *gnu* target (installed by
+          # "Install system cross toolchains"). The variable used to be named
+          # CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER, so it never applied to the
+          # target that was actually being built.
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
         run: |
           set -eux
           export PATH="$PATH:$HOME/.cargo/bin"
@@ -168,27 +207,26 @@ jobs:
 
       - name: Verify Rust Optimizer Binary
         run: |
-          echo "=== Listing staged output ==="
-          ls -la mili-rust/build/rust/ 2>/dev/null || true
-          echo "=== Listing cargo-target ==="
-          find mili-rust/build/cargo-target -type f \( -name "*.so" -o -name "*.dll" \) 2>/dev/null || true
-          
-          mkdir -p mili-rust/build/rust
-          for f in mili-rust/build/cargo-target/*/release/libmili_optimizer.so \
-                   mili-rust/build/cargo-target/*/release/mili_optimizer.so; do
-            if [ -f "$f" ]; then
-              cp "$f" mili-rust/build/rust/mili_optimizer.so
-              echo "Copied $f -> mili-rust/build/rust/mili_optimizer.so"
-              break
+          set -eux
+          echo "=== Staged native libraries ==="
+          ls -la mili-rust/build/rust/
+          echo "=== Raw cargo output ==="
+          find mili-rust/build/cargo-target -type f \( -name "*.so" -o -name "*.dll" -o -name "*.dylib" \) 2>/dev/null || true
+
+          # Every platform the jar claims to support must be present. This check used to be
+          # a single OR across .so and .dll, so a build that produced only the Windows dll
+          # passed here while Linux shipped with no native library at all.
+          missing=0
+          for lib in mili_optimizer.dll libmili_optimizer.so libmili_optimizer_aarch64.so; do
+            if [ -f "mili-rust/build/rust/$lib" ]; then
+              echo "OK: $lib ($(stat -c%s "mili-rust/build/rust/$lib") bytes)"
+            else
+              echo "MISSING: mili-rust/build/rust/$lib"
+              missing=1
             fi
           done
-          
-          if [ -f "mili-rust/build/rust/mili_optimizer.so" ] || [ -f "mili-rust/build/rust/libmili_optimizer.so" ] || \
-             [ -f "mili-rust/build/rust/mili_optimizer.dll" ] || [ -f "mili-rust/build/rust/libmili_optimizer.dll" ]; then
-            echo "Rust optimizer binary exists"
-            ls -la mili-rust/build/rust/
-          else
-            echo "Rust optimizer binary missing"
+          if [ "$missing" -ne 0 ]; then
+            echo "FATAL: incomplete native library set - see the cargo output above"
             exit 1
           fi
 
@@ -205,74 +243,182 @@ jobs:
       - name: Apply All Patches
         run: ./gradlew applyAllPatches --no-configuration-cache
 
+      # The patch wiring is subtle: the fork's own "minecraft" patchDir applies
+      # mili-server/minecraft-patches and the results land in mili-server/src/minecraft/java.
+      # If that ever stops happening the Java sources under mili-server/src/main/java still
+      # compile and nothing else notices, so assert the hooks are really there instead of
+      # silently shipping a jar without them.
+      - name: Verify Mili patches reached the generated sources
+        run: |
+          set -eux
+          DS=mili-server/src/minecraft/java/net/minecraft/server/dedicated/DedicatedServer.java
+          MAIN=mili-server/src/minecraft/java/net/minecraft/server/Main.java
+          test -f "$DS"
+          test -f "$MAIN"
+          grep -n 'loadConfigFiles' "$DS"
+          grep -n 'initConfigs' "$MAIN"
+          echo "OK: Luminol/Mili hooks are present in the generated Minecraft sources"
+
+      # paperweight applies patches in place, so after a failure every candidate tree is still
+      # on disk. This scans the context markers across ALL of them at once, which pinpoints the
+      # tree the patch is actually applied to (the one whose markers are missing) and prints what
+      # it has there instead - exactly what is needed to rewrite the hunk.
+      - name: Dump patch failure context
+        if: failure()
+        run: |
+          set -ux
+          echo "=== A. DedicatedServer.java: marker scan across every tree ==="
+          for f in $(find . -name DedicatedServer.java -not -path './.git/*' 2>/dev/null); do
+            echo "--- $f"
+            grep -n 'initializeGlobalConfiguration\|initializeWorldDefaultsConfiguration\|Paper end - initialize global\|spark.enableEarlyIfRequested\|loadConfigFiles' "$f" || echo '    NO MATCHING MARKERS'
+          done
+
+          echo "=== B. Main.java: marker scan across every tree ==="
+          for f in $(find . -name Main.java -path '*net/minecraft/server/Main.java' -not -path './.git/*' 2>/dev/null); do
+            echo "--- $f"
+            grep -n 'initConfigs\|loadConfigFiles' "$f" || echo '    NO MATCHING MARKERS'
+          done
+
+          echo "=== C. the trees WITHOUT initializeGlobalConfiguration (- its surroundings) ==="
+          for f in $(find . -name DedicatedServer.java -not -path './.git/*' 2>/dev/null); do
+            if ! grep -q 'initializeGlobalConfiguration' "$f" 2>/dev/null; then
+              echo "--- $f : lines 225-270 ---"
+              sed -n '225,270p' "$f" || true
+            fi
+          done
+
+          echo "=== D. which tree does the patch target? (git am series location) ==="
+          for r in $(find . -maxdepth 10 -type d -name 'rebase-apply' 2>/dev/null); do
+            echo "--- $r"
+            d=$(dirname "$(dirname "$r")")
+            git --git-dir="$d" rev-parse --show-toplevel 2>/dev/null || true
+            git --git-dir="$d" config --get core.worktree 2>/dev/null || echo '(no core.worktree)'
+          done
+
       - name: Verify Generated Source
         run: |
-          echo "=== Checking generated API source dirs ==="
-          for d in paper-api folia-api mili-api paper-server folia-server mili-server; do
+          echo "=== Checking generated source dirs ==="
+          # folia-server is a submodule working copy: patches are applied directly into it,
+          # so it is always present on disk. Only the pure-generated outputs are listed here.
+          for d in paper-server paper-api folia-api; do
             if [ -d "$d" ] && [ "$(ls -A $d 2>/dev/null)" ]; then
               echo "OK: $d/ exists ($(find $d -name '*.java' | wc -l) java files)"
             else
-              echo "MISSING: $d/"
+              echo "MISSING: $d/ (not produced by any registered upstream - see known gap)"
             fi
           done
 
       - name: Inject Kotlin Config
         run: python3 scripts/inject_kotlin.py
 
-      - name: Kaiiju Entity Throttle Validation
-        run: |
-          echo "=== Kaiiju Port: verifying entity throttler ==="
-          for f in "MiliEntityThrottler.java" "MiliEntityLimitsConfig.java" "AsyncPathfindingExecutor.java"; do
-            path="mili-server/src/main/java/fun/bm/mili/kaiiju/$f"
-            if [ -f "$path" ]; then
-              echo "OK: $f ($(wc -l < $path) lines)"
-            else
-              echo "WARN: $f not found"
-            fi
-          done
-
-      - name: Verify CIS Source Files
-        run: |
-          CIS_DIR="mili-server/src/main/java/fun/bm/mili/scheduler"
-          COUNT=0
-          for f in "$CIS_DIR"/*.java "$CIS_DIR"/border/*.java "$CIS_DIR"/group/*.java; do
-            if [ -f "$f" ]; then
-              LINES=$(wc -l < "$f")
-              echo "  CIS: $(basename $f) (${LINES} lines)"
-              COUNT=$((COUNT + 1))
-            fi
-          done
-          echo "Total CIS source files: ${COUNT}"
+        # NOTE: the previous "Kaiiju Entity Throttle Validation" and "Verify CIS Source Files"
+        # steps were removed. They asserted files under mili-server/src/main/java/fun/bm/mili/kaiiju
+        # and .../fun/bm/mili/scheduler that have never existed in this repository, yet they only
+        # printed WARN lines - a permanently green check guarding nothing. Re-add them only once
+        # the corresponding components are actually implemented, and make them fail the build.
 
       - name: Build Paperclip Jar
         run: ./gradlew :mili-server:createPaperclipJar --no-configuration-cache -PbstatsPluginId=${{ secrets.BSTATS_PLUGIN_ID }}
 
-      - name: Post-Build CIS Smoke Test
+      - name: Post-Build Jar Smoke Test
         run: |
           JAR_PATH="mili-server/build/libs"
-          echo "=== CIS Smoke Test ==="
-          if ls "$JAR_PATH"/*-paperclip-*.jar 1>/dev/null 2>&1; then
-            JAR=$(ls "$JAR_PATH"/*-paperclip-*.jar | head -1)
+          echo "=== Jar Smoke Test ==="
+          JAR=""
+          for candidate in "$JAR_PATH"/*-paperclip-*.jar "$JAR_PATH"/*-mojmap-*.jar; do
+            [ -f "$candidate" ] && JAR="$candidate" && break
+          done
+          if [ -n "$JAR" ]; then
             JAR_SIZE=$(stat -c%s "$JAR" 2>/dev/null || stat --format=%s "$JAR" 2>/dev/null || echo "unknown")
-            echo "OK: JAR built — $JAR (${JAR_SIZE} bytes)"
+            echo "OK: JAR built - $JAR (${JAR_SIZE} bytes)"
             echo ""
-            echo "=== Available Feature Flags (config-driven) ==="
-            echo "  CIS:               ChunkIndependentConfig.enabled"
-            echo "  Kaiiju Throttler:  MiliEntityLimitsConfig.enabled"
-            echo "  Async Pathfinding: ChunkIndependentConfig.enabled"
+            echo "=== Mili classes packaged into the jar ==="
+            MILI_COUNT=$(unzip -l "$JAR" 2>/dev/null | grep -c 'fun/bm/mili/' || echo 0)
+            echo "fun/bm/mili classes found: ${MILI_COUNT}"
+            # The Mili/Luminol feature patches are what pull these classes into server code.
+            # If applyAllPatches silently skipped a patch set, this count drops to near zero.
+            if [ "${MILI_COUNT}" -lt 20 ]; then
+              echo "WARN: suspiciously few fun/bm/mili classes - verify the patch set was applied"
+            fi
+
+            # The Rust JNI library is the one artifact whose absence is invisible at
+            # runtime: RustBridge just falls back to pure Java. Assert the native
+            # libraries are really packaged, for every supported platform.
             echo ""
+            echo "=== Rust native libraries packaged into the jar ==="
+            RUST_JAR=$(ls mili-rust/build/libs/mili-rust-*.jar 2>/dev/null | grep -v -- '-sources\|-javadoc' | head -1 || true)
+            if [ -z "$RUST_JAR" ]; then
+              echo "FATAL: mili-rust module jar not found"
+              exit 1
+            fi
+            echo "module jar: $RUST_JAR"
+            for lib in mili_optimizer.dll libmili_optimizer.so libmili_optimizer_aarch64.so; do
+              if unzip -l "$RUST_JAR" | grep -q "rust/$lib"; then
+                echo "OK: rust/$lib"
+              else
+                echo "FATAL: rust/$lib is missing from $RUST_JAR"
+                exit 1
+              fi
+            done
+
+            # Riceear 3.0.x probes META-INF/download-context-cn FIRST for users whose
+            # IP resolves to China/CN/PRC; its fallback to download-context only
+            # triggers on IOException, and Util.readResourceText returns null (not an
+            # exception) when a resource is missing. A jar without the -cn entry
+            # crashes mainland users at Riceear.setupClasspath with
+            # "patches.list file found without a corresponding original-url file".
+            echo ""
+            echo "=== CN download-context packaged into the jar ==="
+            for entry in META-INF/download-context META-INF/download-context-cn; do
+              if unzip -l "$JAR" | grep -q "$entry"; then
+                echo "OK: $entry"
+              else
+                echo "FATAL: $entry is missing from $JAR (mainland users would fail at Riceear.setupClasspath)"
+                exit 1
+              fi
+            done
+
+            # Real first-launch smoke test: -Dpaperclip.patchonly=true makes Riceear
+            # download the pinned vanilla bundler, extract it and apply every patch
+            # (server + libraries), then exit 0 before starting the server. This is
+            # exactly the code path issue #30 tripped: a launcher that resolves
+            # patch data against the vanilla bundler crashes right here, and a
+            # paperclip whose bundled patch set is incomplete does too.
+            echo ""
+            echo "=== Real patch-application smoke test (paperclip.patchonly) ==="
+            # -Driceear.downloadContext pins the context file and skips
+            # IPUtil.getCountryByIp(): ip-api.com is heavily rate-limited from
+            # GitHub runners and the CN/global contexts are byte-identical
+            # (injectCnDownloadContext), so the probe adds flakiness for zero
+            # coverage.
+            SMOKE_DIR="$(mktemp -d)"
+            (cd "$SMOKE_DIR" && java -Dpaperclip.patchonly=true -Driceear.downloadContext=download-context -jar "$GITHUB_WORKSPACE/$JAR")
+            echo "OK: patch application smoke test passed"
           else
-            echo "WARN: No paperclip JAR found at $JAR_PATH"
+            echo "WARN: No server JAR found at $JAR_PATH"
+            exit 1
           fi
 
       - name: Check for Pending Patch Rebuild
         run: |
-          # Patched sources under mili-server/src/minecraft are untracked in the main repo,
-          # so plain `git diff` never reports them; check untracked files too.
+          # Patched sources were historically generated under mili-server/src/minecraft.
+          # After the Folia rebase they are applied into the folia-server submodule working
+          # copy instead, which is why the old path check silently stopped reporting anything.
+          PENDING=0
           if git status --porcelain --untracked-files=all -- mili-server/src/minecraft/ | grep -q "mili-server/src/minecraft/"; then
-            echo "WARN: Patched source has uncommitted changes — run 'rebuildPatches' to generate patch files"
+            echo "WARN: mili-server/src/minecraft has uncommitted changes"
             git status --porcelain --untracked-files=all -- mili-server/src/minecraft/ | head -50
-          else
+            PENDING=1
+          fi
+          # Inside the submodule, untracked files are what indicate a missing rebuild.
+          SUBDIRTY=$(cd folia-server 2>/dev/null && git status --porcelain --untracked-files=all | wc -l || echo 0)
+          echo "folia-server working copy: ${SUBDIRTY} modified/untracked entries"
+          if [ "${SUBDIRTY}" -gt 0 ]; then
+            echo "WARN: applied patches produced changes that were not folded back into patch files"
+            (cd folia-server && git status --porcelain --untracked-files=all | head -50)
+            PENDING=1
+          fi
+          if [ "${PENDING}" -eq 0 ]; then
             echo "OK: No pending patch rebuild needed"
           fi
 

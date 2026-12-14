@@ -1,6 +1,8 @@
 import io.papermc.fill.model.BuildChannel
 import io.papermc.paperweight.attribute.DevBundleOutput
 import io.papermc.paperweight.util.*
+import java.nio.file.FileSystems
+import java.nio.file.Files
 import java.time.Instant
 
 plugins {
@@ -8,7 +10,7 @@ plugins {
     `maven-publish`
     idea
     kotlin("jvm") version "2.3.21"
-    id("moe.luminolmc.hyacinthusweight.core")
+    id("io.papermc.paperweight.core")
     id("io.papermc.fill.gradle") version "1.0.12"
 }
 
@@ -20,7 +22,8 @@ val paperMavenPublicUrl = "https://repo.papermc.io/repository/maven-public/"
 
 dependencies {
     mache("io.papermc:mache:26.2+build.1")
-    hyacinthusclip(files(rootProject.layout.projectDirectory.file("libs/hyacinthusclip.jar")))
+    // Mili - use the Riceear launcher (Hyacinthusclip fork) from libs/ instead of upstream paperclip
+    paperclip(files(rootProject.layout.projectDirectory.file("libs/riceear.jar")))
 }
 
 paperweight {
@@ -48,8 +51,30 @@ paperweight {
 
         upstream.patchDir("foliaServer") {
             upstreamPath = "folia-server"
-            excludes = setOf("src/minecraft", "paper-patches", "minecraft-patches", "build.gradle.kts", "build.gradle.kts.patch")
+            excludes = setOf("src/minecraft", "paper-patches", "minecraft-patches", "build.gradle.kts", "build.gradle.kts.patch", "build.gradle.kts.empty.patch")
+            // Mili start - do NOT point this at mili-server/minecraft-patches.
+            //
+            // The fork already applies that directory: paperweight derives a "minecraft" patchDir
+            // for the fork, which is what applies this patch set (its task is the one that prints
+            // "Applying: Rebrand to Luminol ...") and why the results end up in
+            // mili-server/src/minecraft/java.
+            //
+            // Registering the same directory here applied the whole series a second time, and the
+            // second pass cannot succeed: by then an earlier patch had already rewritten one of
+            // patch 0001's context lines - 0056 (force-disable spark) turns
+            //   this.server.spark.enableEarlyIfRequested(); // Paper - spark
+            // into
+            //   if (false) this.server.spark.enableEarlyIfRequested(); // Paper - spark // Luminol ...
+            // so 0001's hunk no longer matched, and the 3-way fallback had no pre-image blob to
+            // work with, aborting with "Repository lacks necessary blobs to fall back on 3-way
+            // merge".
+            //
+            // This stage is therefore deliberately inert. The CI verifies right after
+            // applyAllPatches that the hooks really did reach the generated sources, so if that
+            // ever stops being true the build fails loudly instead of silently shipping a jar
+            // without them.
             patchesDir = rootDirectory.dir("mili-server/folia-patches")
+            // Mili end
             outputDir = rootDirectory.dir("folia-server")
         }
     }
@@ -424,6 +449,67 @@ tasks.registerRunTask("runPaperclip") {
     classpath(tasks.createPaperclipJar.flatMap { it.outputZip })
     mainClass.set(null as String?)
 }
+
+// Mili start - fix: inject META-INF/download-context-cn into the paperclip jar
+//
+// Riceear 3.0.x resolves the vanilla download context by country: users whose IP
+// resolves to China/CN/PRC probe META-INF/download-context-cn FIRST. The launcher's
+// fallback to the default download-context only runs on IOException, but
+// Util.readResourceText returns null (instead of throwing) when a resource is
+// missing, so a missing -cn file surfaces as
+//   IllegalArgumentException("patches.list file found without a corresponding
+//   original-url file")
+// at Riceear.setupClasspath for mainland users (patches.list is present, the
+// download context is not). Mili operates no CN mirror yet, so ship the same
+// official piston-data context under both names.
+val injectCnDownloadContext by tasks.registering {
+    group = "bundling"
+    description = "Add META-INF/download-context-cn (copy of download-context) to the paperclip jar"
+    val paperclipJar = tasks.named<io.papermc.paperweight.tasks.CreatePaperclipJar>("createPaperclipJar").flatMap { it.outputZip }
+    inputs.file(paperclipJar)
+    outputs.file(paperclipJar)
+    doLast {
+        val jarPath = paperclipJar.get().asFile.toPath()
+        FileSystems.newFileSystem(jarPath, emptyMap<String, String>()).use { fs ->
+            val metaInf = fs.getPath("/META-INF")
+            val base = metaInf.resolve("download-context")
+            val cn = metaInf.resolve("download-context-cn")
+            if (Files.exists(base) && !Files.exists(cn)) {
+                Files.copy(base, cn)
+            }
+        }
+    }
+}
+tasks.named("createPaperclipJar") {
+    finalizedBy(injectCnDownloadContext)
+}
+
+// Mili start - fix: ship bumped libraries instead of bsdiff patches
+//
+// The fork's CreatePaperclipJar turns every dependency bump (vanilla pin ->
+// Mili pin, e.g. jna 5.17.0 -> 5.19.1) into a bsdiff patch stored under
+// META-INF/libraries/<newVersion>/... and DELETES the full jar from the
+// paperclip. Resolving those entries then depends entirely on launcher
+// behavior: Riceear builds older than 2741279f0 (2026-09-14) resolved the
+// patch data against the vanilla bundler filesystem, where those files never
+// exist, so first launches crashed with NoSuchFileException naming the
+// new-version path (issue #30). Bundling the bumped jars instead makes
+// library resolution a plain jar-internal load on every launcher generation,
+// at the cost of roughly 10 MB in the paperclip jar.
+val emptyLibraryChanges = layout.buildDirectory.file("tmp/empty-library-changes.json")
+val neutralizeLibraryPatches by tasks.registering {
+    group = "bundling"
+    description = "Emit an empty library-changes list so bumped libraries are bundled, not patched"
+    outputs.file(emptyLibraryChanges)
+    doLast {
+        emptyLibraryChanges.get().asFile.apply { parentFile.mkdirs() }.writeText("[]")
+    }
+}
+tasks.named<io.papermc.paperweight.tasks.CreatePaperclipJar>("createPaperclipJar") {
+    libraryChangesJson.set(emptyLibraryChanges)
+    dependsOn(neutralizeLibraryPatches)
+}
+// Mili end
 
 fill {
     project("mili")
