@@ -58,34 +58,43 @@ jobs:
           x86_64-w64-mingw32-gcc --version | head -1
           aarch64-linux-gnu-gcc --version | head -1
 
-      - name: Build Hyacinthusweight plugin from source
+      - name: Publish Milihyacinthus (paperweight fork) to mavenLocal
         run: |
           set -eux
-          # repo.menthamc.org added JavaScript fingerprinting protection,
-          # so we build the plugin from source and install to mavenLocal
-          cd /tmp
-          git clone --depth 1 https://github.com/LuminolCustomArchive/Hyacinthusweight.git
-          cd Hyacinthusweight
+          git clone --depth 1 https://github.com/xucy10/Milihyacinthus.git hyacinthusweight-src
+          cd hyacinthusweight-src
           chmod +x gradlew
           ./gradlew publishToMavenLocal --no-daemon
-          echo "Hyacinthusweight plugin installed to mavenLocal"
+          cd ..
+          rm -rf hyacinthusweight-src
 
-      - name: Download Hyacinthusclip
+      - name: Download Riceear (Hyacinthusclip fork)
         run: |
           mkdir -p libs
-          CLIP_VERSION=$(grep clipVersion gradle.properties | cut -d= -f2)
-          echo "Downloading hyacinthusclip v${CLIP_VERSION}"
-          curl -sL "https://github.com/xucy10/Hyacinthusclip/releases/download/v${CLIP_VERSION}/riceear-${CLIP_VERSION}.jar" -o libs/hyacinthusclip.jar
+          # Anchored + first-match on purpose: gradle.properties comments may
+          # legitimately mention these property names, and an unanchored grep
+          # once folded a comment into CLIP_VERSION -> multiline URL -> curl
+          # exit 3 (bad/illegal URL format).
+          CLIP_VERSION=$(grep '^clipVersion=' gradle.properties | head -n1 | cut -d= -f2-)
+          RICEEAR_SHA256=$(grep '^riceearSha256=' gradle.properties | head -n1 | cut -d= -f2-)
+          echo "Downloading riceear v${CLIP_VERSION}"
+          curl -sL --retry 3 "https://github.com/xucy10/Hyacinthusclip/releases/download/v${CLIP_VERSION}/riceear-${CLIP_VERSION}.jar" -o libs/riceear.jar
           if [ ! -s libs/riceear.jar ]; then
             echo "ERROR: Failed to download riceear jar"
             exit 1
           fi
-          ls -la libs/riceear.jar
-          # Validate the downloaded JAR is a real, non-corrupted zip
-          if ! python3 -c "import zipfile,sys; zipfile.ZipFile('libs/riceear.jar').testzip(); print('OK: valid zip')"; then
-            echo "ERROR: riceear is corrupted (invalid zip)"
-            exit 1
+          # The v3.0.18 tag shipped two different binaries under two asset names:
+          # hyacinthusclip-3.0.18.jar (2026-09-13, pre-2741279f0, resolves library
+          # patch data against the vanilla bundler and crashes first launches with
+          # NoSuchFileException - see issue #30) and riceear-3.0.18.jar
+          # (2026-09-14, fixed). Pin the exact binary so a re-upload or asset-name
+          # change cannot silently regress the launcher.
+          if [ -n "$RICEEAR_SHA256" ]; then
+            echo "$RICEEAR_SHA256  libs/riceear.jar" | sha256sum -c -
+          else
+            echo "WARN: riceearSha256 not set in gradle.properties - skipping launcher integrity check"
           fi
+          ls -la libs/riceear.jar
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
