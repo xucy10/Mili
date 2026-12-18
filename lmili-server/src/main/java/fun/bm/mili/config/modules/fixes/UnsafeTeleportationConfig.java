@@ -8,8 +8,8 @@ import fun.bm.mili.lmili.enums.EnumConfigCategory;
 @ConfigClassInfo(category = EnumConfigCategory.FIXES, name = "allow_unsafe_teleportation")
 public class UnsafeTeleportationConfig implements IConfigModule {
     @ConfigInfo(name = "enabled", comments = """
-            Allow non player entities enter end portals if enabled.
-            If you want to use sand duping,please turn on this.
-            Warning: This would cause some unsafe issues, you could learn more on : https://github.com/PaperMC/Folia/issues/297""")
+            启用后允许非玩家实体进入末地传送门。
+            若想使用沙子复制（sand duping），请开启此项。
+            警告：这会带来一些不安全的问题，可在此了解更多：https://github.com/PaperMC/Folia/issues/297""")
     public static boolean enabled = false;
 }

@@ -19,12 +19,16 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginManager;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.leavesmc.leaves.command.ArgumentNode;
 import org.leavesmc.leaves.command.CommandContext;
 import org.leavesmc.leaves.command.LiteralNode;
 import org.leavesmc.leaves.command.RootNode;
 
+import java.io.File;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -74,7 +78,14 @@ public final class PluginIdCommand extends RootNode {
                  new EnableCommand(),
                  new DisableCommand(),
                  new TasksCommand(),
-                 new StatusCommand());
+                 new StatusCommand(),
+                 // Mili start - fix：服务端运行时插件加载（scan/load/run/reload）
+                 new ScanCommand(),
+                 new LoadCommand(),
+                 new RunCommand(),
+                 new ReloadCommand()
+                 // Mili end
+        );
     }
 
     @Override
@@ -109,6 +120,16 @@ public final class PluginIdCommand extends RootNode {
                 .append(Component.text("           " + I18nManager.get("pluginid.help.tasks"), NamedTextColor.WHITE)));
         sender.sendMessage(Component.text("  /pluginid status <id>", NamedTextColor.GRAY)
                 .append(Component.text("          " + I18nManager.get("pluginid.help.status"), NamedTextColor.WHITE)));
+        // Mili start - fix: 运行时插件加载帮助行
+        sender.sendMessage(Component.text("  /pluginid scan", NamedTextColor.GRAY)
+                .append(Component.text("               " + I18nManager.get("pluginid.help.scan"), NamedTextColor.WHITE)));
+        sender.sendMessage(Component.text("  /pluginid load <name>", NamedTextColor.GRAY)
+                .append(Component.text("       " + I18nManager.get("pluginid.help.load"), NamedTextColor.WHITE)));
+        sender.sendMessage(Component.text("  /pluginid run <name>", NamedTextColor.GRAY)
+                .append(Component.text("         " + I18nManager.get("pluginid.help.run"), NamedTextColor.WHITE)));
+        sender.sendMessage(Component.text("  /pluginid reload <name>", NamedTextColor.GRAY)
+                .append(Component.text("     " + I18nManager.get("pluginid.help.reload"), NamedTextColor.WHITE)));
+        // Mili end
     }
 
     private static NamedTextColor statusColor(final PluginStatus status) {
@@ -239,6 +260,62 @@ public final class PluginIdCommand extends RootNode {
             } catch (Throwable t) {
                 return null;
             }
+        }
+    }
+
+    /**
+     * Mili start - fix：运行时加载命令使用的名称参数（plugins 目录下的文件名或 Bukkit 插件名）。
+     *
+     * <p>与 {@link PluginIdArgument} 不同，这里接受单段名称并补全 plugins 目录中的<b>原样</b>
+     * 文件名（含扩展名）与已加载插件名 —— 运行时加载的对象往往尚未拥有完整 PluginId。
+     * 补全必须与 {@link #resolveJarIn} 的解析口径一致：不补 {@code .jar}，否则补全出来的
+     * 名字会定位失败。</p>
+     */
+    private static final class NameArgument extends ArgumentNode<String> {
+        private final ThrowingFunction<CommandContext, Boolean> executeHandler;
+
+        NameArgument(final ThrowingFunction<CommandContext, Boolean> executeHandler) {
+            super("name", StringArgumentType.string());
+            this.executeHandler = executeHandler;
+        }
+
+        @Override
+        protected CompletableFuture<Suggestions> getSuggestions(
+                @NotNull final CommandContext context,
+                @NotNull final SuggestionsBuilder builder) {
+            final String remaining = builder.getRemainingLowerCase();
+            final java.util.Set<String> candidates = new java.util.TreeSet<>();
+            final File folder = org.bukkit.Bukkit.getServer().getPluginsFolder();
+            // 原样文件名（不再限定 .jar）：plugins 目录里可能有服主改名/改后缀的定制文件
+            final File[] files = folder.listFiles();
+            if (files != null) {
+                for (final File file : files) {
+                    if (file.isFile()) candidates.add(file.getName());
+                }
+            }
+            for (final Plugin plugin : org.bukkit.Bukkit.getPluginManager().getPlugins()) {
+                candidates.add(plugin.getName());
+            }
+            for (final String candidate : candidates) {
+                if (candidate.toLowerCase(java.util.Locale.ENGLISH).startsWith(remaining)) {
+                    builder.suggest(candidate);
+                }
+            }
+            return builder.buildFuture();
+        }
+
+        @Override
+        protected boolean canExecute() {
+            return executeHandler != null;
+        }
+
+        @Override
+        protected boolean execute(@NotNull final CommandContext context) throws CommandSyntaxException {
+            return executeHandler != null && executeHandler.apply(context);
+        }
+
+        private static String resolve(@NotNull final CommandContext context) {
+            return context.getArgumentOrDefault(NameArgument.class, null);
         }
     }
 
@@ -628,6 +705,13 @@ public final class PluginIdCommand extends RootNode {
                 sender.sendMessage(Component.text("    " + I18nManager.get("pluginid.status.tasks_created", snap.tasksCreated()), NamedTextColor.DARK_GRAY));
                 sender.sendMessage(Component.text("    " + I18nManager.get("pluginid.status.tasks_failed", snap.tasksFailed()), NamedTextColor.DARK_GRAY));
                 sender.sendMessage(Component.text("    " + I18nManager.get("pluginid.status.permission_denials", snap.permissionDenials()), NamedTextColor.DARK_GRAY));
+
+                // Mili start - fix: 统一调度守卫（防污染）全局计数 —— 让「谁在越界」可观测
+                final fun.bm.mili.lmili.thread.scheduler.security.SchedulerGuard.Snapshot guard =
+                        fun.bm.mili.lmili.thread.scheduler.security.SchedulerGuard.getInstance().snapshot();
+                sender.sendMessage(Component.text("  scheduler guard (global): ", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("    " + guard, NamedTextColor.DARK_GRAY));
+                // Mili end
             } else {
                 sender.sendMessage(Component.text("  " + I18nManager.get("pluginid.status.no_runtime_ctx"), NamedTextColor.DARK_GRAY));
             }
@@ -644,4 +728,302 @@ public final class PluginIdCommand extends RootNode {
             }
         }
     }
+
+    // ========================================================================
+    // Mili start - fix：服务端运行时插件加载（scan / load / run / reload）
+    // ========================================================================
+
+    /**
+     * plugins 目录下与输入对应的插件文件。
+     *
+     * <p><b>刻意不补 {@code .jar} 后缀</b>：plugins 目录里可能存在服主专门改名/改后缀
+     * 的文件（例如 {@code MyPlugin}、{@code MyPlugin.jar.disabled}），自动补后缀会绕过
+     * 这些真实文件去命中同名 {@code .jar}，与服主的意图不符。要加载 {@code .jar}
+     * 就显式输入带扩展名的文件名。</p>
+     */
+    private static File resolveJarFile(@NotNull final String raw) {
+        return resolveJarIn(org.bukkit.Bukkit.getServer().getPluginsFolder(), raw);
+    }
+
+    /**
+     * 文件名 → 用于查找已装载实例的基名：仅当以 {@code .jar} 结尾（大小写不敏感）才去后缀，
+     * 否则原样保留。与 {@link #resolveJarIn} 的「不补后缀」口径一致。
+     */
+    static String baseNameOf(@NotNull final File file) {
+        final String name = file.getName();
+        return name.toLowerCase(java.util.Locale.ENGLISH).endsWith(".jar")
+                ? name.substring(0, name.length() - ".jar".length())
+                : name;
+    }
+
+    /**
+     * 定位已装载实例：先按用户原样输入查，再按文件名基名查。
+     *
+     * <p>用户可能输入与插件注册名不同大小写/是否带后缀的形式；缺这一步时，
+     * {@code load}/{@code reload} 会对同一插件重复调用 {@code loadPlugin}。</p>
+     */
+    static Plugin findLoadedPlugin(@NotNull final PluginManager pm,
+                                   @Nullable final File file,
+                                   @Nullable final String raw) {
+        if (raw != null) {
+            final Plugin byRaw = pm.getPlugin(raw);
+            if (byRaw != null) return byRaw;
+        }
+        if (file == null) return null;
+        return pm.getPlugin(baseNameOf(file));
+    }
+
+    /**
+     * 纯决策版本：给定目录按用户输入<b>原样</b>解析插件文件（精确优先，其次大小写不敏感）。
+     *
+     * <p>包级可见以便单测守护三条语义：不补 {@code .jar} 后缀、原样精确优先、
+     * 大小写不敏感回退。含路径分隔符或 {@code .}/{@code ..} 的输入一律拒绝，
+     * 避免借命令参数把 plugins 目录之外的文件当插件加载。</p>
+     */
+    static File resolveJarIn(@Nullable final File folder, @Nullable final String raw) {
+        if (folder == null || raw == null || raw.isBlank()) return null;
+        final String name = raw.trim();
+        if (name.isEmpty() || name.equals(".") || name.equals("..")
+                || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
+            return null;
+        }
+        final File direct = new File(folder, name);
+        if (direct.isFile()) return direct;
+        final File[] entries = folder.listFiles();
+        if (entries != null) {
+            for (final File entry : entries) {
+                if (entry.isFile() && entry.getName().equalsIgnoreCase(name)) return entry;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * {@code /pluginid scan} —— 扫描 plugins 目录并报告每个 jar 的加载状态。
+     * 只读操作，不触发任何装载或启用。
+     */
+    private static final class ScanCommand extends LiteralNode {
+        ScanCommand() { super("scan"); }
+
+        @Override
+        public boolean requires(@NotNull final io.papermc.paper.command.brigadier.CommandSourceStack source) {
+            return source.getSender().hasPermission(PERM_BASE);
+        }
+
+        @Override
+        protected boolean execute(@NotNull final CommandContext context) throws CommandSyntaxException {
+            final CommandSender sender = context.getSender();
+            final File folder = org.bukkit.Bukkit.getServer().getPluginsFolder();
+            sender.sendMessage(Component.text(
+                    I18nManager.get("pluginid.scan.title", folder.getPath()), NamedTextColor.GOLD));
+            // 与 resolveJarIn 同口径：目录内所有文件都算候选（含改名/改后缀的定制文件）
+            final File[] jars = folder.listFiles();
+            final List<File> files = new ArrayList<>();
+            if (jars != null) {
+                for (final File entry : jars) {
+                    if (entry.isFile()) files.add(entry);
+                }
+            }
+            if (files.isEmpty()) {
+                sender.sendMessage(Component.text("  " + I18nManager.get("pluginid.scan.empty"),
+                        NamedTextColor.GRAY));
+                return true;
+            }
+            final List<File> sorted = new ArrayList<>(files);
+            sorted.sort(java.util.Comparator.comparing(f -> f.getName().toLowerCase(java.util.Locale.ENGLISH)));
+            int loaded = 0;
+            for (final File jar : sorted) {
+                final String base = baseNameOf(jar);
+                final Plugin plugin = org.bukkit.Bukkit.getPluginManager().getPlugin(base);
+                if (plugin != null) {
+                    loaded++;
+                    sender.sendMessage(Component.text("  " + base, NamedTextColor.WHITE)
+                            .append(Component.text(" [" + I18nManager.get("pluginid.scan.loaded") + ": ",
+                                    NamedTextColor.GRAY))
+                            .append(Component.text(plugin.getName(),
+                                    plugin.isEnabled() ? NamedTextColor.GREEN : NamedTextColor.GRAY))
+                            .append(Component.text(" " + (plugin.isEnabled()
+                                    ? I18nManager.get("pluginid.scan.state_enabled")
+                                    : I18nManager.get("pluginid.scan.state_disabled"))))
+                            .append(Component.text("]", NamedTextColor.GRAY)));
+                } else {
+                    sender.sendMessage(Component.text("  " + base, NamedTextColor.WHITE)
+                            .append(Component.text(" [" + I18nManager.get("pluginid.scan.not_loaded") + "]",
+                                    NamedTextColor.DARK_GRAY)));
+                }
+            }
+            sender.sendMessage(Component.text(
+                    I18nManager.get("pluginid.scan.summary", sorted.size(), loaded), NamedTextColor.GRAY));
+            return true;
+        }
+    }
+
+    /**
+     * {@code /pluginid load <name>} —— 载入但不启用（因此不分配任何调度）。
+     * 装载路径走 Paper 的 entrypoint enter，不触发 {@code PluginEnableEvent}。
+     */
+    private static final class LoadCommand extends LiteralNode {
+        LoadCommand() {
+            super("load");
+            children(new NameArgument(this::execute));
+        }
+
+        @Override
+        public boolean requires(@NotNull final io.papermc.paper.command.brigadier.CommandSourceStack source) {
+            return source.getSender().hasPermission(PERM_BASE);
+        }
+
+        @Override
+        protected boolean execute(@NotNull final CommandContext context) throws CommandSyntaxException {
+            final CommandSender sender = context.getSender();
+            final String raw = NameArgument.resolve(context);
+            if (raw == null || raw.isBlank()) {
+                sender.sendMessage(Component.text(I18nManager.get("pluginid.error.invalid_name"), NamedTextColor.RED));
+                sender.sendMessage(Component.text(I18nManager.get("pluginid.error.usage_load"), NamedTextColor.RED));
+                return true;
+            }
+            final PluginManager pm = org.bukkit.Bukkit.getPluginManager();
+            final File file = resolveJarFile(raw);
+            if (file == null) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.file_not_found", raw), NamedTextColor.RED));
+                return true;
+            }
+            final Plugin existing = findLoadedPlugin(pm, file, raw);
+            if (existing != null) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.already_loaded", existing.getName()),
+                        NamedTextColor.YELLOW));
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.hint_run", existing.getName()),
+                        NamedTextColor.DARK_GRAY));
+                return true;
+            }
+            try {
+                final Plugin plugin = pm.loadPlugin(file);
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.loaded", plugin.getName()), NamedTextColor.GREEN));
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.not_scheduled_hint"), NamedTextColor.DARK_GRAY));
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.hint_run", plugin.getName()), NamedTextColor.GRAY));
+            } catch (final Throwable t) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.failed", raw), NamedTextColor.RED));
+                sender.sendMessage(Component.text("  " + t, NamedTextColor.DARK_GRAY));
+            }
+            return true;
+        }
+    }
+
+    /**
+     * {@code /pluginid run <name>} —— 真正启用一个已载入（或启动前未载入）的插件。
+     * 启用才会触发身份注册、作用域登记与冲突检测；冲突时由 bootstrap 自动禁用并广播。
+     * 已在运行的插件保持不变。
+     */
+    private static final class RunCommand extends LiteralNode {
+        RunCommand() {
+            super("run");
+            children(new NameArgument(this::execute));
+        }
+
+        @Override
+        public boolean requires(@NotNull final io.papermc.paper.command.brigadier.CommandSourceStack source) {
+            return source.getSender().hasPermission(PERM_BASE);
+        }
+
+        @Override
+        protected boolean execute(@NotNull final CommandContext context) throws CommandSyntaxException {
+            final CommandSender sender = context.getSender();
+            final String raw = NameArgument.resolve(context);
+            if (raw == null || raw.isBlank()) {
+                sender.sendMessage(Component.text(I18nManager.get("pluginid.error.invalid_name"), NamedTextColor.RED));
+                sender.sendMessage(Component.text(I18nManager.get("pluginid.error.usage_run"), NamedTextColor.RED));
+                return true;
+            }
+            final PluginManager pm = org.bukkit.Bukkit.getPluginManager();
+            Plugin plugin = pm.getPlugin(raw);
+            if (plugin == null) {
+                // 允许输入 jar 基名/带后缀形式定位一个已 load 未 run 的实例
+                plugin = findLoadedPlugin(pm, resolveJarFile(raw), null);
+            }
+            if (plugin == null) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.run.not_loaded", raw), NamedTextColor.RED));
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.run.hint_load", raw), NamedTextColor.DARK_GRAY));
+                return true;
+            }
+            if (plugin.isEnabled()) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.run.already_running", plugin.getName()), NamedTextColor.YELLOW));
+                return true;
+            }
+            pm.enablePlugin(plugin);
+            if (plugin.isEnabled()) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.run.enabled", plugin.getName()), NamedTextColor.GREEN));
+            } else {
+                // 被身份引导禁用（缺 lmili.json / 委托不符 / 声明冲突）——原因见聊天栏 i18n 广播
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.run.disabled_by_identity", plugin.getName()), NamedTextColor.RED));
+            }
+            return true;
+        }
+    }
+
+    /**
+     * {@code /pluginid reload <name>} —— 重新载入：先禁用既有实例（若在运行），再从磁盘
+     * 重新 load（含启动前未加载的插件）。载入后同样不自动启用，需 {@code /pluginid run}。
+     */
+    private static final class ReloadCommand extends LiteralNode {
+        ReloadCommand() {
+            super("reload");
+            children(new NameArgument(this::execute));
+        }
+
+        @Override
+        public boolean requires(@NotNull final io.papermc.paper.command.brigadier.CommandSourceStack source) {
+            return source.getSender().hasPermission(PERM_BASE);
+        }
+
+        @Override
+        protected boolean execute(@NotNull final CommandContext context) throws CommandSyntaxException {
+            final CommandSender sender = context.getSender();
+            final String raw = NameArgument.resolve(context);
+            if (raw == null || raw.isBlank()) {
+                sender.sendMessage(Component.text(I18nManager.get("pluginid.error.invalid_name"), NamedTextColor.RED));
+                sender.sendMessage(Component.text(I18nManager.get("pluginid.error.usage_reload"), NamedTextColor.RED));
+                return true;
+            }
+            final File file = resolveJarFile(raw);
+            if (file == null) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.reload.file_not_found", raw), NamedTextColor.RED));
+                return true;
+            }
+            final PluginManager pm = org.bukkit.Bukkit.getPluginManager();
+            final Plugin old = findLoadedPlugin(pm, file, raw);
+            if (old != null && old.isEnabled()) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.reload.disabling", old.getName()), NamedTextColor.GRAY));
+                pm.disablePlugin(old);
+            }
+            try {
+                final Plugin plugin = pm.loadPlugin(file);
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.reload.reloaded", plugin.getName()), NamedTextColor.GREEN));
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.not_scheduled_hint"), NamedTextColor.DARK_GRAY));
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.load.hint_run", plugin.getName()), NamedTextColor.GRAY));
+            } catch (final Throwable t) {
+                sender.sendMessage(Component.text(
+                        I18nManager.get("pluginid.reload.failed", raw), NamedTextColor.RED));
+                sender.sendMessage(Component.text("  " + t, NamedTextColor.DARK_GRAY));
+            }
+            return true;
+        }
+    }
+    // Mili end
 }

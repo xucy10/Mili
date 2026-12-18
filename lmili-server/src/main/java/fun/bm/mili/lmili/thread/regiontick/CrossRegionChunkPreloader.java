@@ -37,6 +37,19 @@ public final class CrossRegionChunkPreloader {
     private static final java.util.concurrent.ConcurrentHashMap<Long, Long> lastCrossPreloadChunkKey = new java.util.concurrent.ConcurrentHashMap<>();
     /** 上次预加载的半径 */
     private static final java.util.concurrent.ConcurrentHashMap<Long, Integer> lastCrossPreloadRadius = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * 各玩家最后一次预加载的时间戳（毫秒）。
+     *
+     * <p>Mili start - fix: 改造前两个静态 map 无 TTL，只靠下线监听与关服清理；
+     * 玩家非正常断开（崩溃/超时）时条目永久残留。这里记录时间戳并惰性 purge。</p>
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Long> lastCrossPreloadTime = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 条目存活时长（毫秒）；超过则视为过期。 */
+    private static final long ENTRY_TTL_MS = 120_000L;
+    /** 两次 purge 之间的最小间隔（毫秒），避免每次 preload 都全表扫描。 */
+    private static final long PURGE_INTERVAL_MS = 30_000L;
+    private static volatile long lastPurgeAt = 0L;
 
     /** 节点 ID 自增生成器（DAG-style ID，避免与 system DAG 节点冲突） */
     private static final AtomicInteger NEXT_NODE_ID = new AtomicInteger(0x10000000);
@@ -62,6 +75,9 @@ public final class CrossRegionChunkPreloader {
         if (currentContext == null || currentContext.region == null) {
             return;
         }
+
+        // Mili start - fix: 惰性 purge 过期条目，防止异常下线导致静态 map 无界增长
+        purgeStaleIfNeeded();
 
         final Vec3 motion = player.getDeltaMovement();
         final double motionLenSq = motion.x * motion.x + motion.z * motion.z;
@@ -145,8 +161,7 @@ public final class CrossRegionChunkPreloader {
             if (Bukkit.isPrimaryThread()) {
                 // 已经在主线程，直接执行
                 body.run();
-                lastCrossPreloadChunkKey.put(playerKey, predictedChunkKey);
-                lastCrossPreloadRadius.put(playerKey, effectiveRadius);
+                recordPreload(playerKey, predictedChunkKey, effectiveRadius);
             } else {
                 // 修复：安全获取插件引用，避免服务器关闭时 getPlugins()[0] 抛出 ArrayIndexOutOfBoundsException
                 org.bukkit.plugin.Plugin[] plugins = org.bukkit.Bukkit.getPluginManager().getPlugins();
@@ -171,8 +186,7 @@ public final class CrossRegionChunkPreloader {
                             return;
                         }
                         body.run();
-                        lastCrossPreloadChunkKey.put(playerKey, predictedChunkKey);
-                        lastCrossPreloadRadius.put(playerKey, effectiveRadius);
+                        recordPreload(playerKey, predictedChunkKey, effectiveRadius);
                     }
                 );
             }
@@ -189,6 +203,7 @@ public final class CrossRegionChunkPreloader {
         final long key = (long) playerEntityId;
         lastCrossPreloadChunkKey.remove(key);
         lastCrossPreloadRadius.remove(key);
+        lastCrossPreloadTime.remove(key);
     }
 
     /**
@@ -197,6 +212,45 @@ public final class CrossRegionChunkPreloader {
     public static void clearAllCache() {
         lastCrossPreloadChunkKey.clear();
         lastCrossPreloadRadius.clear();
+        lastCrossPreloadTime.clear();
+    }
+
+    /** 记录一次预加载的去重信息（三张表同步写入）。 */
+    private static void recordPreload(final long playerKey,
+                                      final long chunkKey,
+                                      final int radius) {
+        lastCrossPreloadChunkKey.put(playerKey, chunkKey);
+        lastCrossPreloadRadius.put(playerKey, radius);
+        lastCrossPreloadTime.put(playerKey, System.currentTimeMillis());
+    }
+
+    /**
+     * 判断预取去重条目是否过期（Mili start - perf/testability）。
+     *
+     * <p>严格大于 {@code ENTRY_TTL_MS} 才视为过期，使边界可被单测精确覆盖。</p>
+     */
+    static boolean isStale(final long lastAccessAt, final long now, final long ttlMillis) {
+        return now - lastAccessAt > ttlMillis;
+    }
+
+    /**
+     * 惰性 purge 超过 {@link #ENTRY_TTL_MS} 未更新的条目。
+     *
+     * <p>以 {@link #PURGE_INTERVAL_MS} 为节流窗口，避免每个 slice 都触发全表扫描。</p>
+     */
+    private static void purgeStaleIfNeeded() {
+        final long now = System.currentTimeMillis();
+        if (now - lastPurgeAt < PURGE_INTERVAL_MS) return;
+        lastPurgeAt = now;
+        for (final java.util.Map.Entry<Long, Long> e : lastCrossPreloadTime.entrySet()) {
+            if (isStale(e.getValue(), now, ENTRY_TTL_MS)) {
+                final Long key = e.getKey();
+                if (lastCrossPreloadTime.remove(key, e.getValue())) {
+                    lastCrossPreloadChunkKey.remove(key);
+                    lastCrossPreloadRadius.remove(key);
+                }
+            }
+        }
     }
 
     /**

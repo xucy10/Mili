@@ -37,7 +37,14 @@ public final class ComputeEngine {
     private final ComputeRunner runner;
 
     private final ConcurrentHashMap<CacheKey, CompletableFuture<byte[]>> inFlight = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Integer, CompletableFuture<byte[]>> requests = new ConcurrentHashMap<>();
+    /**
+     * Mili start - fix（S-20）：请求表携带属主，取消时必须校验调用者就是请求所有者。
+     */
+    private final ConcurrentHashMap<Integer, RequestRef> requests = new ConcurrentHashMap<>();
+
+    /** 在途请求引用：属主 UUID + 结果 Future。 */
+    private record RequestRef(UUID owner, CompletableFuture<byte[]> future) {
+    }
     private final AtomicLong requestIds = new AtomicLong();
     private final LongAdder submits = new LongAdder();
     private final LongAdder cacheHits = new LongAdder();
@@ -133,7 +140,7 @@ public final class ComputeEngine {
                     ComputeMessages.Status.BUSY, "compute overloaded, retry later"));
             return -1;
         }
-        this.requests.put(requestId, future);
+        this.requests.put(requestId, new RequestRef(owner, future));
 
         final AtomicBoolean finished = new AtomicBoolean(false);
         final AtomicBoolean released = new AtomicBoolean(false);
@@ -143,12 +150,22 @@ public final class ComputeEngine {
             }
         };
 
-        this.runner.scheduleWatchdog(() -> {
-            if (finished.compareAndSet(false, true)) {
-                future.completeExceptionally(new TimeoutException("compute timed out after " + this.timeoutMillis + "ms"));
-            }
-            release.run();
-        }, this.timeoutMillis);
+        // Mili start - fix（S-02）：登记与提交不是原子操作 —— watchdog/execute 同步拒绝时，
+        // 必须完整回滚许可、在途记录与结果 Future，否则许可泄漏会让引擎逐渐停摆。
+        try {
+            this.runner.scheduleWatchdog(() -> {
+                if (finished.compareAndSet(false, true)) {
+                    future.completeExceptionally(new TimeoutException(
+                            "compute timed out after " + this.timeoutMillis + "ms"));
+                }
+                release.run();
+            }, this.timeoutMillis);
+        } catch (final Throwable t) {
+            rollbackAfterSubmitFailure(requestId, key, future, finished, release, t);
+            respond.accept(ComputeMessages.ComputeResult.failure(
+                    ComputeMessages.Status.ERROR, "watchdog rejected: " + t.getMessage()));
+            return -1;
+        }
 
         final Runnable computeBody = () -> {
             try {
@@ -167,10 +184,17 @@ public final class ComputeEngine {
                 release.run();
             }
         };
-        this.runner.execute(computeBody);
+        try {
+            this.runner.execute(computeBody);
+        } catch (final Throwable t) {
+            rollbackAfterSubmitFailure(requestId, key, future, finished, release, t);
+            respond.accept(ComputeMessages.ComputeResult.failure(
+                    ComputeMessages.Status.ERROR, "execute rejected: " + t.getMessage()));
+            return -1;
+        }
 
         future.whenComplete((result, error) -> {
-            this.requests.remove(requestId, future);
+            this.requests.remove(requestId);
             this.inFlight.remove(key, future);
             // 取消计数只在 cancel(int) 成功路径累加一次，避免与 whenComplete 双计。
             respond.accept(toResult(task, result, error, false));
@@ -179,16 +203,43 @@ public final class ComputeEngine {
     }
 
     /**
-     * 尽力取消一个请求。
+     * Mili start - fix（S-02）：同步提交失败后的完整回滚。
      *
-     * @return 是否命中尚未完成的请求
+     * <p>撤销 {@code finished}（使迟到的 computeBody 不再写结果/缓存）、移除 requests/inFlight
+     * 记录、归还许可（幂等）。Future 以异常收尾，避免任何持有者悬挂。</p>
      */
-    public boolean cancel(final int requestId) {
-        final CompletableFuture<byte[]> future = this.requests.get(requestId);
-        if (future == null || future.isDone()) {
+    private void rollbackAfterSubmitFailure(final int requestId,
+                                           final CacheKey key,
+                                           final CompletableFuture<byte[]> future,
+                                           final AtomicBoolean finished,
+                                           final Runnable release,
+                                           final Throwable cause) {
+        finished.set(true);
+        this.requests.remove(requestId);
+        this.inFlight.remove(key, future);
+        release.run();
+        future.completeExceptionally(cause);
+    }
+
+    /**
+     * 尽力取消一个请求（Mili start - fix：S-20）。
+     *
+     * <p>必须先校验调用者就是该请求的属主 —— 否则任何客户端只要拿到/猜中 requestId
+     * 就能取消他人的计算。</p>
+     *
+     * @param owner     请求所有者 UUID
+     * @param requestId 请求 id
+     * @return 是否命中并完成了一次尚未完成请求的取消
+     */
+    public boolean cancel(final UUID owner, final int requestId) {
+        final RequestRef ref = this.requests.get(requestId);
+        if (ref == null || ref.future().isDone()) {
             return false;
         }
-        final boolean cancelled = future.cancel(false);
+        if (owner != null && !owner.equals(ref.owner())) {
+            return false;
+        }
+        final boolean cancelled = ref.future().cancel(false);
         if (cancelled) {
             this.cancels.increment();
         }

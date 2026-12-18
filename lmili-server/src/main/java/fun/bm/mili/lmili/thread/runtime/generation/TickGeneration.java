@@ -66,6 +66,15 @@ public final class TickGeneration {
     /** 已完成的任务数 */
     private final AtomicInteger completedTasks;
 
+    /**
+     * Mili start - fix（S-11）：被丢弃（未执行）的 slice 数。
+     *
+     * <p>与 {@link #completedTasks} 分开统计：队列满/关闭丢弃的 slice 虽然必须
+     * countDown barrier，但不应被当成「正常完成的 tick」。</p>
+     */
+    private final AtomicInteger droppedTasks;
+    // Mili end
+
     /** Deadline 时间戳（纳秒） */
     private final long deadlineNanos;
 
@@ -96,6 +105,7 @@ public final class TickGeneration {
         this.expectedTasks = expectedTasks;
         this.deadlineNanos = deadlineNanos;
         this.completedTasks = new AtomicInteger(0);
+        this.droppedTasks = new AtomicInteger(0);
         this.state = new AtomicReference<>(State.CREATED);
     }
 
@@ -164,6 +174,19 @@ public final class TickGeneration {
         }
         completedTasks.incrementAndGet();
         return true;
+    }
+
+    /**
+     * Mili start - fix（S-11）：登记一个被丢弃（未执行）的 slice。
+     * 仅统计，不改变状态机；调用方仍需自行 countDown barrier。
+     */
+    public void markTaskDropped() {
+        droppedTasks.incrementAndGet();
+    }
+
+    /** 本次 tick 被丢弃（未执行）的 slice 数。 */
+    public int droppedTasks() {
+        return droppedTasks.get();
     }
 
     /**

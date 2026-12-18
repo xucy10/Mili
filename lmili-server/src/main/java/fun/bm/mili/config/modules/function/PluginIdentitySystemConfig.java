@@ -22,14 +22,13 @@ import java.util.Set;
  */
 @ConfigClassInfo(category = EnumConfigCategory.FUNCTION,
                  name = "plugin-identity-system",
-                 comments = "LMili Plugin ID System bootstrap.\n"
-                         + "When enabled, every Bukkit plugin is registered into the\n"
-                         + "LMili Identity Registry on PluginEnableEvent. Duplicate ids\n"
-                         + "are detected and recorded as PluginIdentityConflict.")
+                 comments = "LMili 插件 ID 系统引导。\n"
+                         + "启用后，每个 Bukkit 插件都会在 PluginEnableEvent 时注册到\n"
+                         + "LMili Identity Registry；重复的 id 会被检测并记录为 PluginIdentityConflict。")
 public final class PluginIdentitySystemConfig implements IConfigModule {
 
     @ConfigInfo(name = "enabled",
-                comments = "Master switch. Set to false to disable the entire identity system.")
+                comments = "总开关。设为 false 可禁用整个身份识别系统。")
     private boolean enabled = true;
 
     @DoNotLoad

@@ -17,12 +17,12 @@ import java.util.Set;
 public class CpuAffinityConfig implements IConfigModule {
     @TransformedConfig(name = "enabled", directory = {"misc", "cpu_affinity"})
     @HotReloadUnsupported
-    @ConfigInfo(name = "enabled", comments = "Using this you could pin the threads of tick region scheduler to cpu cores listed in the config 'tickregion_affinity' following, \n" +
-            "which is useful for those CPU with P and E cores (such as 12/13/14 gen Intel Core CPUs and so on.)")
+    @ConfigInfo(name = "enabled", comments = "启用后可将 tick region 调度器的线程绑定到下方 'tickregion_affinity' 配置列出的 CPU 核心，\n" +
+            "对带 P 核与 E 核的 CPU（如第 12/13/14 代 Intel Core 等）尤其有用")
     public static boolean cpuAffinityEnabled = false;
     @HotReloadUnsupported
     @TransformedConfig(name = "enabled", directory = {"misc", "tickregion_affinity"})
-    @ConfigInfo(name = "tickregion_affinity", comments = "The core number you want the tick region threads to bind on")
+    @ConfigInfo(name = "tickregion_affinity", comments = "希望 tick region 线程绑定到的核心编号")
     public static List<String> tickRegionAffinity = Affinity.getAffinity()
             .stream()
             .mapToObj(String::valueOf)

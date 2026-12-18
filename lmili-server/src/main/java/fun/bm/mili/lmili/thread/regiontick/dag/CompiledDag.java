@@ -44,6 +44,16 @@ public final class CompiledDag {
     /** 全局 regionId（用于不属于特定 region 的节点；此时 DAG 引擎允许在当前线程执行） */
     public static final long GLOBAL_REGION_ID = -1L;
 
+    /**
+     * 动态 regionId（Mili start - fix）。
+     *
+     * <p>节点不绑定编译期 region，派发时取当前 {@code RegionTickContext} 的真实 regionId。
+     * 用于「每个 region 各执行一次、可跨 region 并行」的节点（如 CHUNK_TICK）——
+     * 改造前这些节点统一固化为 {@link #GLOBAL_REGION_ID}，经共享调度器时全部落入
+     * token=-1 的单飞队列，多 region 并行名存实亡。</p>
+     */
+    public static final long DYNAMIC_REGION_ID = -3L;
+
     /** 节点数量 */
     private final int nodeCount;
 

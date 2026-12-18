@@ -19,14 +19,19 @@ import java.util.function.Supplier;
  *
  * <p><b>策略</b>（与 {@link TeleportCompat} 同构的两段式）：</p>
  * <ol>
- *   <li><b>tick 线程内联</b>：当前线程是任意 tick 线程（region 或全局）时直接执行原逻辑。
- *       不把任务排回全局队列再阻塞自己，避免「等一个不会轮转的线程」造成的死锁；
- *       同时保持 Paper 原有的同步语义。</li>
+ *   <li><b>无区域上下文的 tick 线程内联</b>：即全局 tick 线程（以及启动期主线程），此时
+ *       {@code currentTickingRegion} 为空，直接执行原逻辑，保持 Paper 原有的同步语义。</li>
  *   <li><b>其余线程串行</b>：经 {@link RegionizedServer#addTask(Runnable)} 提交到
  *       <b>全局 tick 线程</b>执行并<b>有界等待</b>结果，从而保证世界的注册/注销与
  *       所有区域 tick 互斥（Folia 禁用的真正原因正是并发修改世界集合）。
  *       异步语义对调用方不可见，返回值与异常都按原样传递。</li>
  * </ol>
+ *
+ * <p><b>为什么持有 region 的 tick 线程也必须走队列</b>：这类线程的
+ * {@code currentTickingRegion} 指向的是「另一个世界」。创建世界时新等级尚未注册任何 region，
+ * moonrise 的 {@code ChunkHolderManager#getCurrentRegionData()} 会拿线程当前的 region 与目标
+ * 世界做校验，不匹配就抛 {@code IllegalStateException: World check failed}——内联必然踩中。
+ * 关闭流程的 shutdown 线程仍保持内联，其 region 就是正在关闭的那个世界。</p>
  *
  * <p>超时（默认 60s，可用系统属性 {@code lmili.world.syncTimeoutMs} 覆盖）时抛出
  * {@link IllegalStateException}，而不是静默返回 {@code null}/{@code false} 让插件误判
@@ -49,9 +54,14 @@ public final class WorldLifecycleCompat {
      * @throws IllegalStateException 若在超时时间内未能取得结果
      */
     public static <T> T sync(final @NotNull Supplier<T> action) {
-        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
+        // Mili start - region 线程不得内联：其 currentTickingRegion 属于另一个世界，
+        // 会让新世界初始化时的 moonrise 世界校验失败（World check failed）。
+        if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()
+                && (io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegion() == null
+                    || ca.spottedleaf.moonrise.common.util.TickThread.isShutdownThread())) {
             return action.get();
         }
+        // Mili end
         final AtomicReference<T> result = new AtomicReference<>();
         final AtomicReference<Throwable> error = new AtomicReference<>();
         final Completable<Void> task = Completable.suppliedAsync(() -> {

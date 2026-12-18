@@ -7,7 +7,7 @@ import java.lang.management.MemoryMXBean;
 import java.lang.management.MemoryUsage;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.Executors;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,12 +43,9 @@ public final class MemoryOptimizer {
         // Mili end
 
         maxMemoryBytes = Runtime.getRuntime().maxMemory();
-        scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "Mili-MemoryOptimizer");
-            t.setDaemon(true);
-            t.setPriority(Thread.NORM_PRIORITY - 1);
-            return t;
-        });
+        // Mili start - fix: 纳入受管执行器注册表（统一命名/daemon/关闭兜底）
+        scheduler = ManagedExecutors.schedule("memory-optimizer", 1);
+        // Mili end
 
         scheduler.scheduleAtFixedRate(
                 MemoryOptimizer::monitorMemory,
@@ -78,6 +75,9 @@ public final class MemoryOptimizer {
                 Thread.currentThread().interrupt();
             }
         }
+        // Mili start - fix: 允许重启 —— 从受管注册表注销，避免同名重复注册异常
+        ManagedExecutors.unregister("memory-optimizer");
+        // Mili end
     }
 
     private static void monitorMemory() {

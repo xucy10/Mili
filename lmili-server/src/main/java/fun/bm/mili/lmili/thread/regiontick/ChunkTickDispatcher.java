@@ -335,10 +335,13 @@ public final class ChunkTickDispatcher {
 
                 // P1 接入：slice 执行体收敛到 executeSliceOnCurrentThread，
                 // virtual（CompletableFuture）与 unified（RuntimeTask）两条路径共用
-                sliceFutures[i] = CompletableFuture.runAsync(() ->
-                        executeSliceOnCurrentThread(regionData, slice, sliceIndex, chunksInSlice,
-                                regionId, context, generationId),
-                        poolManager.getExecutor());
+                // Mili start - fix: 同 region 的 DAG 节点已能在当前 region tick 线程内联执行。
+                // 再丢到虚拟线程会丢失 moonrise 区域上下文（真实区块刻会被 TickThread 拒绝），
+                // 且与共享 carrier 形成自锁。改为在本 tick 线程串行执行各 slice。
+                executeSliceOnCurrentThread(regionData, slice, sliceIndex, chunksInSlice,
+                        regionId, context, generationId);
+                sliceFutures[i] = CompletableFuture.completedFuture(null);
+                // Mili end
             }
 
             // 创建组合 future 追踪所有 slice 完成
@@ -500,7 +503,17 @@ public final class ChunkTickDispatcher {
 
         boolean completed = true;
         try {
-            if (unified != null) {
+            // Mili start - fix: 与 virtual 路径同因——真实区块刻只能在 region tick 线程执行，
+            // 而 UnifiedRuntime/work-stealing carrier 与 region tick 是同一批线程，提交后形成自锁。
+            // 统一改为在本 tick 线程串行执行各 slice；旧的分发实现保留在 else 分支备用。
+            final boolean inlineSlices = Boolean.TRUE;
+            if (inlineSlices) {
+                for (int i = 0; i < slices.length; i++) {
+                    RegionTickSlice slice = slices[i];
+                    executeSliceOnCurrentThread(regionData, slice, slice.sliceIndex, slice.size(),
+                            regionId, context, generationId);
+                }
+            } else if (unified != null) {
                 for (int i = 0; i < slices.length; i++) {
                     final RegionTickSlice slice = slices[i];
                     RegionSliceTask task = new RegionSliceTask(

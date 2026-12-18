@@ -3,9 +3,6 @@ package fun.bm.mili.utils.performance;
 import com.mojang.logging.LogUtils;
 import fun.bm.mili.chunk.MiliChunkSystem;
 import fun.bm.mili.utils.misc.CrossRegionHelper;
-import fun.bm.mili.utils.region.RegionBalancer;
-import fun.bm.mili.utils.region.SmartRegionManager;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -95,8 +92,6 @@ public final class PerformanceCollector {
 
         result.putAll(MiliChunkSystem.getStats());
         result.putAll(MemoryOptimizer.getStats());
-        result.putAll(RegionBalancer.getStats());
-        result.putAll(SmartRegionManager.getStats());
         result.putAll(CrossRegionHelper.getStats());
 
         for (Map.Entry<String, Metric> entry : METRICS.entrySet()) {

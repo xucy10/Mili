@@ -58,6 +58,46 @@ public class EntityTickPerformanceConfig implements IConfigModule {
     public static int entityTickShardSize = 0;
 
     /**
+     * 启用「实体 tick 滚动预算」—— 多实体集中区域的自适应削峰层（Layer 0）。
+     *
+     * <p><b>问题</b>：实体高度集中在同一 region 时（刷怪塔、农场、大规模搬运），
+     * 一 tick 内串行 tick 完所有实体会让该 region 的 tick 耗时随实体数线性上涨；
+     * 而全局 tick 要等最慢的 region，于是 mspt 峰值直接等于该 region 的实体 tick 总时长。
+     * 旧的时间/shard 预算是「超出即丢弃剩余」且无续跑位置，下一 tick 又从队首开始，
+     * 队尾实体被反复跳过 —— 峰值压住了，但 tick 行为不稳定。
+     *
+     * <p><b>做法</b>：每 region 每 tick 只允许实体 tick 消耗
+     * {@link #entityTickSmoothBudgetMs} 毫秒；超出的实体<b>不丢弃</b>，而是记录游标
+     * （最后 tick 的实体 id），下一 tick 从游标之后继续，走完一整圈后回到普通路径。
+     * 于是峰值被压平、每个实体最终都会被 tick、且远距离/后加入的实体优先被轮转。
+     *
+     * <p><b>轻载零影响</b>：region 实体数低于 {@link #entityTickSmoothMinEntities}
+     * 时完全不进入该路径（连快照都不做），行为与原版一致；正常负载下也几乎不可能
+     * 触碰软预算（20ms 足以 tick 数千实体）。
+     *
+     * <p>false = 禁用（回退到原版全量 tick + 上述硬预算语义）。
+     */
+    public static boolean entityTickSmoothEnabled = true;
+
+    /**
+     * 滚动预算的单 region 单 tick 实体 tick 软预算（毫秒，墙钟）。
+     * 仅在 {@link #entityTickSmoothEnabled} 启用时生效；0.0 = 视为禁用。
+     *
+     * <p>推荐 15.0 - 25.0（一个 tick 周期的 30% - 50%，给 chunk tick /
+     * 方块实体 tick / 网络留给余量）。调小 → 峰值更低但实体平均 tick 频率下降更快；
+     * 调大 → 接近原版行为。
+     */
+    public static double entityTickSmoothBudgetMs = 20.0;
+
+    /**
+     * 进入滚动预算路径的最小实体数量门槛（按 world 的 allEntities 计，含未激活实体）。
+     *
+     * <p>低于此数量的 region 直接走原版全量路径 —— 这种规模不可能吃掉软预算，
+     * 介入只会增加无谓的快照开销与行为差异。默认 128。
+     */
+    public static int entityTickSmoothMinEntities = 128;
+
+    /**
      * 世界级实体总数硬上限（绝对值，非每 region）。
      *
      * <p>超过此数量时按优先级移除：非持久 + 非命名 + Mob + 离最近玩家最远。

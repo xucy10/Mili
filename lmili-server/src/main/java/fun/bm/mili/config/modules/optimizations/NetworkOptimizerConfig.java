@@ -33,23 +33,23 @@ public class NetworkOptimizerConfig implements IConfigModule {
 
     // --- Network stability settings ---
 
-    @ConfigInfo(name = "connection-read-timeout-seconds", comments = "Read timeout for player connections in seconds (vanilla=30)")
+    @ConfigInfo(name = "connection-read-timeout-seconds", comments = "玩家连接的读取超时时间（秒，原版=30）")
     public static int connectionReadTimeoutSeconds = 30;
 
-    @ConfigInfo(name = "write-buffer-low-water-mark", comments = "Netty write buffer low water mark in bytes (backpressure)")
+    @ConfigInfo(name = "write-buffer-low-water-mark", comments = "Netty 写缓冲区低水位（字节，用于背压）")
     public static int writeBufferLowWaterMark = 32768;
 
-    @ConfigInfo(name = "write-buffer-high-water-mark", comments = "Netty write buffer high water mark in bytes (backpressure, 0=disable)")
+    @ConfigInfo(name = "write-buffer-high-water-mark", comments = "Netty 写缓冲区高水位（字节，用于背压，0=禁用）")
     public static int writeBufferHighWaterMark = 65536;
 
-    @ConfigInfo(name = "reuse-address", comments = "Enable SO_REUSEADDR for the server socket (quick restart)")
+    @ConfigInfo(name = "reuse-address", comments = "服务器 socket 启用 SO_REUSEADDR（便于快速重启）")
     public static boolean reuseAddress = true;
 
-    @ConfigInfo(name = "entity-track-cache-max-size", comments = "Max entries in entity track cache before forced cleanup (0=unlimited)")
+    @ConfigInfo(name = "entity-track-cache-max-size", comments = "实体追踪缓存的最大条目数，超过后强制清理（0=不限）")
     public static int entityTrackCacheMaxSize = 5000;
 
     // --- Join-phase burst control ---
 
-    @ConfigInfo(name = "max-join-burst-packets", comments = "Max packets sent during player join phase before throttling (0=unlimited)")
+    @ConfigInfo(name = "max-join-burst-packets", comments = "玩家加入阶段发送包数的上限，超过后限流（0=不限）")
     public static int maxJoinBurstPackets = 0;
 }

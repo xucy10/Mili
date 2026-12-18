@@ -91,6 +91,17 @@ public final class MiliTickRegionScheduler {
         return BUDGET_GATE;
     }
 
+    /**
+     * 计算下一次 tick 的重排延迟：从目标周期中扣除本 tick 已消耗的时间（下限 0）。
+     *
+     * <p>重排发生在 tick 执行结束之后，只有扣除本 tick 已消耗的时间，才能让
+     * 「本次 tick 起点 → 下次 tick 起点」的间隔贴合 {@code tpsTarget}；否则周期会变成
+     * {@code 目标周期 + 本 tick 耗时}，busy 直接转嫁为 TPS 损失。抽成纯函数以便单测守护。</p>
+     */
+    static long nextTickDelayMillis(final long tickIntervalMs, final long tickElapsedMillis) {
+        return Math.max(0L, tickIntervalMs - Math.max(0L, tickElapsedMillis));
+    }
+
     // ---- 预算不足退避（非阻塞；5ms → 50ms，§5.3）----
     private static final long BUDGET_RETRY_INITIAL_MS = 5L;
     private static final long BUDGET_RETRY_MAX_MS = 50L;
@@ -591,6 +602,13 @@ public final class MiliTickRegionScheduler {
                         // 统计喂入失败绝不影响 tick 主路径
                         LOGGER.debug("TickMonitorHook.onGlobalTickStart failed", t);
                     }
+                    // Mili start - perf: 网络优化器按全局 tick 复位每玩家计数并更新自适应压缩级别
+                    try {
+                        fun.bm.mili.utils.network.NetworkOptimizer.onGlobalTickStart();
+                    } catch (Throwable t) {
+                        LOGGER.debug("NetworkOptimizer.onGlobalTickStart failed", t);
+                    }
+                    // Mili end
                 }
                 // Mili end
 
@@ -680,16 +698,20 @@ public final class MiliTickRegionScheduler {
                 if (reschedule && !handle.isMarkedAsNonSchedulable() && !halted.get()) {
                     // 性能优化：单次计算 tick 间隔（避免重复除法）
                     final long tickIntervalMs = Math.max(1L, (long) (1000.0 / tpsTarget));
+                    final long delay;
                     if (handle.region != null) {
                         // TPS 修复：基于实际 tick 计算执行时间自适应延迟。
                         // 性能优化：使用 nowMillis 计算下次 tick 时间，避免额外 currentTimeMillis 调用
-                        long delay = tickIntervalMs - tickElapsedMillis;
-                        if (delay < 0) delay = 0;
+                        delay = nextTickDelayMillis(tickIntervalMs, tickElapsedMillis);
                         handle.nextAllowedTickTimeMillis = nowMillis + tickElapsedMillis + delay;
                         resubmitDelayed(delay);
                     } else {
-                        // global region 仍使用固定延迟（tpsTarget 一致口径）
-                        resubmitDelayed(tickIntervalMs);
+                        // Mili start - fix(perf): 全局 tick 此前用固定 50ms 延迟重排，
+                        // 而重排发生在 runTick() 结束之后 —— 全局 tick 自身的耗时会被叠加进周期。
+                        // 与 region tick 同样扣除已消耗时间，让 tick 节奏只由 tpsTarget 决定。
+                        delay = nextTickDelayMillis(tickIntervalMs, tickElapsedMillis);
+                        resubmitDelayed(delay);
+                        // Mili end
                     }
                 }
             } catch (Throwable thr) {

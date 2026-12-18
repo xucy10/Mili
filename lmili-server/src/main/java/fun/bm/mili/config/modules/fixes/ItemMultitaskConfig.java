@@ -10,7 +10,6 @@ import fun.bm.mili.lmili.enums.EnumConfigCategory;
 public class ItemMultitaskConfig implements IConfigModule {
     @TransformedConfig(name = "enabled", directory = {"function", "item_multitask"})
     @ConfigInfo(name = "enabled", comments = """
-            Prevent the server from interrupting the state of items
-            during block interactions or hotbar slot changes.""")
+            防止服务器在方块交互或快捷栏槽位切换时打断物品状态。""")
     public static boolean enabled = false;
 }

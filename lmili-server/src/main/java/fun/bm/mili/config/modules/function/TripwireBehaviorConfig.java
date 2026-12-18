@@ -18,7 +18,7 @@ public class TripwireBehaviorConfig implements IConfigModule {
     @CommandSuggestions(suggest = {"VANILLA20", "VANILLA21", "MIXED"})
     @ConfigInfo(name = "behavior_mode", comments =
             """
-                    Available Value:
+                    可选值：
                     VANILLA20
                     VANILLA21
                     MIXED""")

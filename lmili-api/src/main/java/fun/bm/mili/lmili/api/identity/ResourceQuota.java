@@ -99,6 +99,55 @@ public final class ResourceQuota {
         tasksQueued.incrementAndGet();
     }
 
+    /**
+     * 原子准入预留（Mili start - fix：S-07）。
+     *
+     * <p>把「检查剩余配额」与「占用一个排队名额」合并为一次 CAS，消除并发提交同时通过检查、
+     * 最终超额的窗口。限额语义与 {@link #canAdmit} 一致：
+     * {@code maxConcurrentLimit} 针对 running+queued 的在途总量，{@code maxQueuedLimit} 针对 queued；
+     * 传 {@link #UNLIMITED} 表示该维度不限制。</p>
+     *
+     * <p>成功时等价于调用了一次 {@link #onTaskSubmit()}（submitted/queued 各 +1），
+     * 失败时不产生任何计数。</p>
+     *
+     * @return true 表示预留成功；false 表示已达上限
+     */
+    public boolean tryReserve(final int maxConcurrentLimit, final int maxQueuedLimit) {
+        while (true) {
+            final long running = tasksRunning.get();
+            final long queued = tasksQueued.get();
+            if (maxConcurrentLimit != UNLIMITED && running + queued >= maxConcurrentLimit) {
+                return false;
+            }
+            if (maxQueuedLimit != UNLIMITED && queued >= maxQueuedLimit) {
+                return false;
+            }
+            if (tasksQueued.compareAndSet(queued, queued + 1)) {
+                tasksSubmitted.incrementAndGet();
+                return true;
+            }
+        }
+    }
+
+    /**
+     * 回滚一次未真正执行的提交（Mili start - fix：S-06）。
+     *
+     * <p>用于「准入/预留已成功但底层调度器同步拒绝」的异常路径：撤销 submitted 与 queued 各 1，
+     * 保持 §7.1 会计不变量；任务取消不走这里（用 {@link #onTaskCancelled()}）。</p>
+     */
+    public void rollbackSubmission() {
+        tasksSubmitted.decrementAndGet();
+        while (true) {
+            final long cur = tasksQueued.get();
+            if (cur <= 0) {
+                break;
+            }
+            if (tasksQueued.compareAndSet(cur, cur - 1)) {
+                break;
+            }
+        }
+    }
+
     public void onTaskStart() {
         tasksQueued.decrementAndGet();
         tasksRunning.incrementAndGet();

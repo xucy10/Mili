@@ -6,8 +6,10 @@ import fun.bm.mili.lmili.api.identity.PluginRuntimeContext;
 import fun.bm.mili.lmili.api.identity.PluginStatus;
 import fun.bm.mili.lmili.api.LMili;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -42,12 +44,29 @@ public final class SchedulerSecurityManager {
     private volatile boolean enforceMode = true; // true = 强制模式, false = 仅审计
 
     /**
+     * Mili start - fix: 活跃安全策略。改造前 {@link SecurityPolicy} 全仓无引用
+     * （死配置），enforce/配额/线程策略都不随配置变化。现在由本字段统一驱动。
+     */
+    private volatile SecurityPolicy policy = SecurityPolicy.strict();
+
+    /**
+     * 框架线程名前缀白名单。改造前 {@link #isFrameworkThread()} 用
+     * 「线程名包含 Scheduler」这类启发式，插件改名即可伪造。现在只认显式注册的前缀。
+     */
+    private final Set<String> frameworkThreadPrefixes = ConcurrentHashMap.newKeySet();
+
+    /**
      * 创建安全管理器。
      *
      * @param enforce true 表示强制拦截违规行为，false 表示仅记录审计日志
      */
     public SchedulerSecurityManager(boolean enforce) {
+        this.policy = SecurityPolicy.builder().enforceMode(enforce).build();
         this.enforceMode = enforce;
+        // 兼容改造前的名称判定，后续由装配处按需增补
+        registerFrameworkThreadPrefix("Mili-");
+        registerFrameworkThreadPrefix("RegionTickPool-");
+        registerFrameworkThreadPrefix("LMili-");
     }
 
     /**
@@ -99,28 +118,68 @@ public final class SchedulerSecurityManager {
      * 所有异步任务应通过 {@link UnifiedSchedulerAPI} 提交。
      * 仅 LMili 框架内部和受信任的系统代码可以创建线程。
      *
-     * @param pluginId 请求创建线程的插件 ID
+     * <p>Mili start - fix: {@code pluginId} 允许为 null。启动早期（onEnable 阶段）
+     * 身份尚未注册，栈扫描识别不到属主，此前 {@code Objects.requireNonNull} 会直接
+     * 抛 {@code NullPointerException: pluginId}，把调用方的 IO 路径一起带崩。
+     * 现在 null 视为「无法归属的系统侧调用」，直接放行——插件真想自建线程时属主
+     * 必然能识别到，仍会走下方的违规判定。</p>
+     *
+     * @param pluginId 请求创建线程的插件 ID（可为 null，表示识别不到属主）
      * @param purpose 线程创建目的（用于审计日志）
      * @return true 如果允许创建
      */
-    public boolean allowThreadCreation(@NotNull PluginId pluginId, @NotNull String purpose) {
-        Objects.requireNonNull(pluginId, "pluginId");
-
-        // 系统级始终允许
-        if (pluginId.equals(LMili.SYSTEM_OWNER_ID)) return true;
+    public boolean allowThreadCreation(@Nullable final PluginId pluginId, @NotNull final String purpose) {
+        // 系统级始终允许（null 归到系统侧，避免误伤启动期框架调用）
+        if (pluginId == null || pluginId.equals(LMili.SYSTEM_OWNER_ID)) return true;
 
         // 检查是否是 LMili 框架线程
         if (isFrameworkThread()) return true;
 
-        // 插件自行创建线程 - 记录违规
+        // Mili start - fix: 由 SecurityPolicy 决定是否允许插件自建线程。
+        // 默认 strict（禁止）；permissive 仅记录审计后放行。无论哪种都留痕，
+        // 使「插件绕过统一调度器」始终可见，而不是像改造前那样只能事后扫栈。
+        if (policy.isAllowPluginThreadCreation()) {
+            recordViolation(pluginId, "THREAD_CREATION_ALLOWED_BY_POLICY",
+                "Plugin thread creation permitted by active policy: " + purpose);
+            return true;
+        }
         recordViolation(pluginId, "THREAD_CREATION",
             "Plugin attempted to create thread: " + purpose);
 
-        if (enforceMode) {
+        if (policy.isEnforceMode()) {
             blockedCreations.incrementAndGet();
             return false;
         }
         return true; // 审计模式仍然允许
+    }
+
+    /**
+     * 注册一个框架线程名前缀（LMili 框架内部使用）。
+     *
+     * <p>Mili start - fix: 替代改造前「线程名包含 Scheduler」的伪造友好判定。</p>
+     *
+     * @param prefix 线程名前缀（如 {@code "RegionTickPool-"}）
+     */
+    public void registerFrameworkThreadPrefix(@NotNull final String prefix) {
+        if (prefix != null && !prefix.isEmpty()) {
+            frameworkThreadPrefixes.add(prefix);
+        }
+    }
+
+    /**
+     * 应用新的安全策略（启动装配时调用）。会同步更新强制模式。
+     *
+     * <p>Mili start - fix: 让 {@link SecurityPolicy} 真正生效，消除死配置。</p>
+     */
+    public void applyPolicy(@NotNull final SecurityPolicy newPolicy) {
+        this.policy = Objects.requireNonNull(newPolicy, "newPolicy");
+        this.enforceMode = newPolicy.isEnforceMode();
+    }
+
+    /** @return 当前生效的安全策略。 */
+    @NotNull
+    public SecurityPolicy policy() {
+        return policy;
     }
 
     /**
@@ -141,21 +200,24 @@ public final class SchedulerSecurityManager {
      */
     public boolean isAllowedThread(@NotNull Thread thread) {
         ThreadGroup group = thread.getThreadGroup();
-        if (group == null) return false;
-        return allowedThreadGroups.containsValue(group) || isFrameworkThread();
+        if (group != null && allowedThreadGroups.containsValue(group)) return true;
+        final String name = thread.getName();
+        for (final String prefix : frameworkThreadPrefixes) {
+            if (name.startsWith(prefix)) return true;
+        }
+        return false;
     }
 
     /**
      * 检查当前线程是否是 LMili 框架线程。
      *
+     * <p>Mili start - fix: 改为显式前缀白名单 + 线程组白名单，不再用
+     * 「线程名包含 Scheduler」这种可被插件伪造的规则。</p>
+     *
      * @return true 如果是框架线程
      */
     public boolean isFrameworkThread() {
-        String threadName = Thread.currentThread().getName();
-        return threadName.startsWith("Mili-") ||
-               threadName.startsWith("RegionTickPool-") ||
-               threadName.startsWith("LMili-") ||
-               threadName.contains("Scheduler");
+        return isAllowedThread(Thread.currentThread());
     }
 
     /**

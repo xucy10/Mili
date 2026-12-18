@@ -1,6 +1,7 @@
 package fun.bm.mili.utils.misc;
 
 import fun.bm.mili.config.modules.experiment.CrossRegionHelperConfig;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import fun.bm.mili.lmili.thread.runtime.message.CrossRegionMessage;
 import fun.bm.mili.lmili.thread.runtime.message.RegionMailboxManager;
 import fun.bm.mili.utils.region.RegionTaskIdRegistry;
@@ -125,7 +126,8 @@ public class CrossRegionHelper {
         if (running) return;
         running = true;
 
-        dispatcherThread = new Thread(() -> {
+        // Mili start - fix: 裸线程纳入受管体系（统一命名 daemon + 关停兼底）
+        dispatcherThread = ManagedExecutors.daemonThread("cross-region-helper", () -> {
         com.mojang.logging.LogUtils.getClassLogger().info("[Mili] CrossRegionHelper started");
 
         while (running) {
@@ -160,9 +162,8 @@ public class CrossRegionHelper {
         }
 
         com.mojang.logging.LogUtils.getClassLogger().info("[Mili] CrossRegionHelper stopped");
-    }, "Mili-CrossRegion");
+    });
 
-        dispatcherThread.setDaemon(true);
         dispatcherThread.setPriority(Thread.NORM_PRIORITY - 1);
         dispatcherThread.start();
     }
@@ -438,6 +439,9 @@ public class CrossRegionHelper {
                 Thread.currentThread().interrupt();
             }
         }
+        // Mili start - fix: 允许重启 —— 从受管注册表注销线程
+        ManagedExecutors.unregisterThread("cross-region-helper");
+        // Mili end
 
         // Mili start - unregister task UUIDs for all remaining events
         for (Event event : inboundQueue) {

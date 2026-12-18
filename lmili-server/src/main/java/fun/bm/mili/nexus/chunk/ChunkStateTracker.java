@@ -50,6 +50,8 @@ public final class ChunkStateTracker {
 
     private final LinkedHashMap<Long, Entry> chunks;
     private final long maxAgeMillis;
+    /** 最近一次 ACK 迁移的 GENERATED→ACKED 时延缓存，供诊断统计读取。 */
+    private long lastAckDelayMillis = -1L;
 
     public ChunkStateTracker() {
         this(DEFAULT_CAPACITY, DEFAULT_MAX_AGE_MS);
@@ -81,8 +83,10 @@ public final class ChunkStateTracker {
         if (entry == null || entry.phase == Phase.ACKED) {
             return false;
         }
+        final long now = System.currentTimeMillis();
         entry.phase = Phase.GENERATED;
-        entry.timestamp = System.currentTimeMillis();
+        entry.timestamp = now;
+        entry.generatedAtMillis = now;
         return true;
     }
 
@@ -90,11 +94,21 @@ public final class ChunkStateTracker {
     public synchronized boolean markAcked(final long chunkKey) {
         final Entry entry = this.chunks.get(chunkKey);
         if (entry == null || entry.phase == Phase.ACKED) {
+            this.lastAckDelayMillis = -1L;
             return false;
         }
+        final long now = System.currentTimeMillis();
+        // GENERATED→ACKED 的时延是预取价值的直接证据；无生成时间戳时记 0。
+        this.lastAckDelayMillis = entry.generatedAtMillis > 0L
+                ? Math.max(0L, now - entry.generatedAtMillis) : 0L;
         entry.phase = Phase.ACKED;
-        entry.timestamp = System.currentTimeMillis();
+        entry.timestamp = now;
         return true;
+    }
+
+    /** 最近一次成功 ACK 迁移相对 GENERATED 的时延毫秒；未迁移或无记录时为 -1。 */
+    public synchronized long lastAckDelayMillis() {
+        return this.lastAckDelayMillis;
     }
 
     /** 清理过期条目（超过 {@code maxAgeMillis} 未推进状态）。 */
@@ -134,10 +148,12 @@ public final class ChunkStateTracker {
     private static final class Entry {
         private Phase phase;
         private long timestamp;
+        private long generatedAtMillis;
 
         private Entry(final Phase phase, final long timestamp) {
             this.phase = phase;
             this.timestamp = timestamp;
+            this.generatedAtMillis = 0L;
         }
     }
 }

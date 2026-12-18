@@ -2,9 +2,9 @@ package fun.bm.mili.command;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import fun.bm.mili.chunk.MiliChunkSystem;
+import fun.bm.mili.config.modules.experiment.EmptyWorldStripperConfig;
 import fun.bm.mili.lmili.i18n.I18nManager;
-import fun.bm.mili.utils.region.RegionBalancer;
-import fun.bm.mili.utils.region.SmartRegionManager;
+import fun.bm.mili.lmili.thread.regiontick.EmptyWorldStripper;
 import fun.bm.mili.utils.performance.MemoryOptimizer;
 import fun.bm.mili.utils.misc.CrossRegionHelper;
 import fun.bm.mili.utils.entity.EntityDirtyTracker;
@@ -13,7 +13,6 @@ import fun.bm.mili.utils.portal.CrossDimensionTeleportQueue;
 import fun.bm.mili.utils.entity.AsyncPathfinder;
 import fun.bm.mili.utils.chunk.ChunkDeltaCompressor;
 import fun.bm.mili.utils.misc.LightCallbackManager;
-import fun.bm.mili.utils.entity.EntityDensityTracker;
 import fun.bm.mili.utils.network.NetworkOptimizer;
 import fun.bm.mili.utils.player.PlayerHeatmap;
 import net.kyori.adventure.text.Component;
@@ -48,8 +47,6 @@ public class MiliPerfCommand extends RootNode {
         sender.sendMessage(Component.text(I18nManager.get("miperf.title"), NamedTextColor.GOLD));
         sender.sendMessage(Component.empty());
 
-        sendRegionStats(sender);
-        sender.sendMessage(Component.empty());
         sendChunkStats(sender);
         sender.sendMessage(Component.empty());
         sendMemoryStats(sender);
@@ -60,12 +57,6 @@ public class MiliPerfCommand extends RootNode {
         sender.sendMessage(Component.empty());
         sendFeatureStats(sender);
         return true;
-    }
-
-    private static void sendRegionStats(CommandSender sender) {
-        sender.sendMessage(Component.text(I18nManager.get("miperf.region.system"), NamedTextColor.YELLOW));
-        printStats(sender, "", RegionBalancer.getStats());
-        printStats(sender, I18nManager.get("miperf.prefix.smart"), SmartRegionManager.getStats());
     }
 
     private static void sendChunkStats(CommandSender sender) {
@@ -91,8 +82,12 @@ public class MiliPerfCommand extends RootNode {
         printStats(sender, I18nManager.get("miperf.prefix.async_pathfinder"), AsyncPathfinder.getStats());
         printStats(sender, I18nManager.get("miperf.prefix.chunk_delta"), ChunkDeltaCompressor.getStats());
         printStats(sender, I18nManager.get("miperf.prefix.light_callback"), LightCallbackManager.getStats());
-        printStats(sender, I18nManager.get("miperf.prefix.entity_density"), EntityDensityTracker.getStats());
         printStats(sender, I18nManager.get("miperf.prefix.network"), NetworkOptimizer.getStats());
+        // Mili start - empty world stripper: 仅在开启时展示，避免对未使用者输出一堆 0
+        if (EmptyWorldStripperConfig.enabled) {
+            printStats(sender, I18nManager.get("miperf.prefix.empty_world_stripper"), EmptyWorldStripper.getStats());
+        }
+        // Mili end
     }
 
     private static void sendFeatureStats(CommandSender sender) {

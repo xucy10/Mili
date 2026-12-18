@@ -1,11 +1,15 @@
 package fun.bm.mili.api.internal;
 
 import com.mojang.logging.LogUtils;
+import fun.bm.mili.api.BlockScheduler;
+import fun.bm.mili.api.BlockTaskContext;
 import fun.bm.mili.api.CancellableTask;
 import fun.bm.mili.api.EntityScheduler;
 import fun.bm.mili.api.EntityTaskContext;
 import fun.bm.mili.api.MiliUsageTracker;
 import fun.bm.mili.api.Scheduler;
+import fun.bm.mili.api.SyncTaskResult;
+import fun.bm.mili.identity.scope.PluginScopeRegistry;
 import fun.bm.mili.lmili.api.LMili;
 import fun.bm.mili.lmili.api.identity.PluginId;
 import fun.bm.mili.lmili.api.identity.PluginIdentityManager;
@@ -61,6 +65,28 @@ public final class PublicSchedulerAdapter implements Scheduler {
     public @NotNull EntityScheduler forEntity(@NotNull final org.bukkit.entity.Entity entity) {
         return new PublicEntityScheduler(entity);
     }
+
+    /**
+     * Mili start - fix：区块调度实现 —— 把任务投到目标区块所属区域的 tick 上下文，
+     * 与 {@link #runAt(Location, Consumer)} 共用同一套属主解析、守卫准入、配额与追踪；
+     * 不引入任何插件侧线程。
+     */
+    @Override
+    public @NotNull BlockScheduler forChunk(@NotNull final World world, final int chunkX, final int chunkZ) {
+        Objects.requireNonNull(world, "world");
+        return new PublicBlockScheduler(world, chunkX, chunkZ);
+    }
+    // Mili end
+
+    /**
+     * Mili start - fix：内容时间刻登记入口 —— 直接返回服务端引擎单例；
+     * 未装配时调用方仍会得到 {@link ContentTickRegistry#NOOP}（引擎恒存在，故不会返回 NOOP）。
+     */
+    @Override
+    public @NotNull fun.bm.mili.api.content.ContentTickRegistry contentTicking() {
+        return fun.bm.mili.content.ContentTickEngine.getInstance();
+    }
+    // Mili end
 
     @Override
     public void runAt(@NotNull final Location location,
@@ -338,6 +364,136 @@ public final class PublicSchedulerAdapter implements Scheduler {
         }
     }
 
+    // Mili start - fix: 区块调度实现 ----------------------------------------
+
+    /** runAtSync 等待区域执行的上限；超时按失败返回，绝不无限阻塞调用线程。 */
+    private static final long BLOCK_SYNC_TIMEOUT_MS = 50L;
+
+    /**
+     * {@link BlockScheduler} 的真实实现：与 {@code runAt} 共用属主解析、守卫准入、
+     * 配额与追踪；任务落在目标区块所属区域的 tick 上下文，上下文中的世界与坐标为只读信息。
+     */
+    private final class PublicBlockScheduler implements BlockScheduler {
+
+        private final World world;
+        private final int chunkX;
+        private final int chunkZ;
+
+        PublicBlockScheduler(@NotNull final World world, final int chunkX, final int chunkZ) {
+            this.world = world;
+            this.chunkX = chunkX;
+            this.chunkZ = chunkZ;
+        }
+
+        @Override
+        public void runAt(@NotNull final World world, final int chunkX, final int chunkZ,
+                          @NotNull final java.util.function.Consumer<BlockTaskContext> task) {
+            Objects.requireNonNull(task, "task");
+            final ServerLevel level = toNmsLevel(this.world);
+            if (level == null) return;
+            final long regionId = resolveChunkRegionId(this.chunkX, this.chunkZ);
+            final PluginId owner = resolveOwner();
+            final String pluginName = resolveCallingPluginName();
+
+            try {
+                PluginSchedulerBridge.submit(owner, RegionTask.builder(regionId)
+                        .name("mili-public-chunk-runAt")
+                        // 携带区域上下文，使 carrier worker 执行前能重建 ticking region / worldData
+                        .regionContext(new RegionTask.RegionContext(level, this.chunkX, this.chunkZ))
+                        .task((Runnable) () -> {
+                            if (pluginName != null) MiliUsageTracker.setCurrentPlugin(pluginName);
+                            try {
+                                task.accept(new BlockTaskContext(this.world, this.chunkX, this.chunkZ));
+                            } finally {
+                                MiliUsageTracker.clearCurrentPlugin();
+                            }
+                        })
+                        .build());
+            } catch (final SecurityException e) {
+                LOGGER.warn("[MiliScheduler] chunk runAt rejected: {}", e.getMessage());
+            }
+        }
+
+        @Override
+        public @NotNull CancellableTask runAtCancellable(@NotNull final World world, final int chunkX, final int chunkZ,
+                                                         @NotNull final java.util.function.Consumer<BlockTaskContext> task) {
+            Objects.requireNonNull(task, "task");
+            final ServerLevel level = toNmsLevel(this.world);
+            if (level == null) return BridgeCancellableTask.CANCELLED;
+            final long regionId = resolveChunkRegionId(this.chunkX, this.chunkZ);
+            final PluginId owner = resolveOwner();
+            final String pluginName = resolveCallingPluginName();
+
+            try {
+                final TaskHandle handle = PluginSchedulerBridge.submit(owner, RegionTask.builder(regionId)
+                        .name("mili-public-chunk-runAtCancellable")
+                        .regionContext(new RegionTask.RegionContext(level, this.chunkX, this.chunkZ))
+                        .task((Runnable) () -> {
+                            if (pluginName != null) MiliUsageTracker.setCurrentPlugin(pluginName);
+                            try {
+                                task.accept(new BlockTaskContext(this.world, this.chunkX, this.chunkZ));
+                            } finally {
+                                MiliUsageTracker.clearCurrentPlugin();
+                            }
+                        })
+                        .build());
+                return new BridgeCancellableTask(handle);
+            } catch (final SecurityException e) {
+                LOGGER.warn("[MiliScheduler] chunk runAtCancellable rejected: {}", e.getMessage());
+                return BridgeCancellableTask.CANCELLED;
+            }
+        }
+
+        @Override
+        public <T> @NotNull SyncTaskResult<T> runAtSync(@NotNull final World world, final int chunkX, final int chunkZ,
+                                                        @NotNull final java.util.function.Supplier<T> task) {
+            Objects.requireNonNull(task, "task");
+            final ServerLevel level = toNmsLevel(this.world);
+            if (level == null) {
+                return SyncTaskResult.failure("world not loaded: " + this.world.getName());
+            }
+            final long regionId = resolveChunkRegionId(this.chunkX, this.chunkZ);
+            final PluginId owner = resolveOwner();
+            final String pluginName = resolveCallingPluginName();
+            final java.util.concurrent.CompletableFuture<T> future =
+                    new java.util.concurrent.CompletableFuture<>();
+
+            try {
+                PluginSchedulerBridge.submit(owner, RegionTask.builder(regionId)
+                        .name("mili-public-chunk-runAtSync")
+                        .regionContext(new RegionTask.RegionContext(level, this.chunkX, this.chunkZ))
+                        .task((Runnable) () -> {
+                            if (pluginName != null) MiliUsageTracker.setCurrentPlugin(pluginName);
+                            try {
+                                future.complete(task.get());
+                            } catch (final Throwable t) {
+                                future.completeExceptionally(t);
+                            } finally {
+                                MiliUsageTracker.clearCurrentPlugin();
+                            }
+                        })
+                        .build());
+            } catch (final SecurityException e) {
+                return SyncTaskResult.failure("chunk sync submission rejected: " + e.getMessage(), e);
+            }
+
+            final long start = System.nanoTime();
+            try {
+                final T value = future.get(BLOCK_SYNC_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                return SyncTaskResult.success(value, System.nanoTime() - start);
+            } catch (final java.util.concurrent.TimeoutException e) {
+                return SyncTaskResult.timeout(BLOCK_SYNC_TIMEOUT_MS);
+            } catch (final java.util.concurrent.ExecutionException e) {
+                return SyncTaskResult.failure("chunk sync task failed: " + e.getCause(),
+                        e.getCause() == null ? e : e.getCause());
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return SyncTaskResult.failure("interrupted while waiting for chunk sync result", e);
+            }
+        }
+    }
+    // Mili end
+
     // ---- helpers ---------------------------------------------------------
 
     private static ServerLevel toNmsLevel(final World world) {
@@ -345,6 +501,13 @@ public final class PublicSchedulerAdapter implements Scheduler {
         final MinecraftServer server = ((org.bukkit.craftbukkit.CraftServer) Bukkit.getServer()).getServer();
         return server.getLevel(((org.bukkit.craftbukkit.CraftWorld) world).getHandle().dimension());
     }
+
+    // Mili start - fix：按区块坐标直接解析区域 id（编码与实体路径一致）。
+    // 包级可见以便单测守护编码契约（低 32 位 = chunkX，高 32 位 = chunkZ，均按无符号掩码截断）。
+    static long resolveChunkRegionId(final int chunkX, final int chunkZ) {
+        return ((long) chunkX & 0xFFFFFFFFL) | (((long) chunkZ & 0xFFFFFFFFL) << 32);
+    }
+    // Mili end
 
     private static long resolveRegionId(final ServerLevel level, final Vec3 position) {
         if (position == null) return -1;
@@ -369,6 +532,15 @@ public final class PublicSchedulerAdapter implements Scheduler {
     private static PluginId resolveOwner() {
         final PluginId bound = LMili.currentOwner();
         if (bound != null) return bound;
+
+        // Mili start - fix：优先查运行期作用域登记（类名 → 属主，O(1)），
+        // 比「遍历全部 Bukkit 插件做包名前缀匹配」更准也更快；未命中再走回退扫描。
+        final java.util.Optional<PluginId> indexed =
+                PluginScopeRegistry.getInstance().resolveCallerPlugin();
+        if (indexed.isPresent()) {
+            return indexed.get();
+        }
+        // Mili end
 
         // Legacy stack-trace scan → Bukkit plugin name → PluginId
         final String pluginName = resolveCallingPluginName();

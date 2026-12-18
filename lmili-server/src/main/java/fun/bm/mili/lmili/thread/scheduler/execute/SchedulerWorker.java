@@ -288,6 +288,10 @@ public final class SchedulerWorker implements Runnable {
         miliThread.setTickingRegion(region, null);
         final var worldData = context.level().worldRegionData.get();
         if (worldData == null) {
+            // Mili start - fix（S-09）：上面已执行 setTickingRegion(region, null)，
+            // 此处必须回滚这次部分绑定，否则残留的 currentTickingRegion 会污染本线程后续任务。
+            miliThread.clearTickingRegion();
+            // Mili end
             LOGGER.warn("[Worker-{}] WorldRegionData absent for chunk ({}, {}) in {}, task runs without Folia context",
                     workerId, context.chunkX(), context.chunkZ(), context.level().getWorld().getName());
             return false;

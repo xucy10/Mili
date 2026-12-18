@@ -1,27 +1,17 @@
 package fun.bm.mili.config.modules.experiment;
 
-import fun.bm.mili.lmili.config.IConfigModule;
-import fun.bm.mili.lmili.config.flags.ConfigClassInfo;
-import fun.bm.mili.lmili.config.flags.ConfigInfo;
-import fun.bm.mili.lmili.config.flags.HotReloadUnsupported;
-import fun.bm.mili.lmili.enums.EnumConfigCategory;
+/**
+ * 全局实体计数开关的常量持有类。
+ *
+ * <p>{@code experiment.global_entities_counter} 配置块已在 26.2 配置清理中移除：
+ * 其 {@code enabled} 字段被 NMS 补丁（{@code ServerLevel} / {@code ServerChunkCache} /
+ * {@code Mob} / {@code RegionizedWorldData}）以静态字段形式直接引用，无法随配置模块
+ * 一并删除，故保留等价常量以维持编译与既有行为（功能默认关闭）。</p>
+ */
+public final class GlobalEntitiesCounter {
 
-@ConfigClassInfo(name = "global_entities_counter", category = EnumConfigCategory.EXPERIMENT)
-public class GlobalEntitiesCounter implements IConfigModule {
-    @HotReloadUnsupported
-    @ConfigInfo(name = "enabled", comments = """
-            启用全局实体计数器。
-            需要在 paper-world-defaults.yml 或 paper-world.yml 中将 per-player-mob-spawns 设为 false""")
-    public static boolean enabled = false;
+    /** 是否启用全局实体计数。 */
+    public static final boolean enabled = false;
 
-    @HotReloadUnsupported
-    @ConfigInfo(name = "async", comments = "启用异步模式（可能导致错误）")
-    public static boolean async = false;
-
-    @HotReloadUnsupported
-    @ConfigInfo(name = "always_count", comments = """
-            始终统计实体。
-            如果你想统计由区块加载器加载的实体，
-            必须启用此选项。""")
-    public static boolean alwaysCount = false;
+    private GlobalEntitiesCounter() {}
 }

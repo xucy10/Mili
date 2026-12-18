@@ -1,6 +1,5 @@
 package fun.bm.mili.utils.region;
 
-import fun.bm.mili.config.modules.experiment.RegionBalancerConfig;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,6 +27,12 @@ public class RegionLoadMonitor {
             boolean isHighLoad,
             boolean isLowLoad
     ) {}
+
+    // 原 experiment.region_balancer 配置已移除，以下常量即其默认值（负载监控默认不采集）
+    private static final boolean ENABLED = false;
+    private static final double HIGH_LOAD_THRESHOLD_MS = 20.0;
+    private static final double LOW_LOAD_THRESHOLD_MS = 2.0;
+    private static final int HISTORY_WINDOW_SIZE = 10;
 
     private static final class RegionStats {
         final AtomicLongArray history;
@@ -86,8 +91,8 @@ public class RegionLoadMonitor {
             // Mili end
 
             long avg = sum / count;
-            double thresholdHigh = RegionBalancerConfig.highLoadThresholdMs * 1_000_000.0;
-            double thresholdLow = RegionBalancerConfig.lowLoadThresholdMs * 1_000_000.0;
+            double thresholdHigh = HIGH_LOAD_THRESHOLD_MS * 1_000_000.0;
+            double thresholdLow = LOW_LOAD_THRESHOLD_MS * 1_000_000.0;
             double loadFactor = Math.min(1.0, avg / thresholdHigh);
             return new RegionLoadSnapshot(
                     avg, max, min, loadFactor,
@@ -108,7 +113,7 @@ public class RegionLoadMonitor {
      * Called before a region tick starts.
      */
     public static void beforeTick(Object schedule) {
-        if (!RegionBalancerConfig.enabled) return;
+        if (!ENABLED) return;
         // Nothing to record here; timestamp is captured in afterTick
     }
 
@@ -119,11 +124,11 @@ public class RegionLoadMonitor {
      * @param elapsedNanos total time spent in this tick
      */
     public static void afterTick(Object schedule, long elapsedNanos) {
-        if (!RegionBalancerConfig.enabled) return;
+        if (!ENABLED) return;
         if (schedule == null) return;
 
         RegionStats stats = STATS.computeIfAbsent(keyOf(schedule), k ->
-                new RegionStats(RegionBalancerConfig.historyWindowSize));
+                new RegionStats(HISTORY_WINDOW_SIZE));
         stats.record(elapsedNanos);
     }
 

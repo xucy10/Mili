@@ -14,9 +14,9 @@ public class CollisionBehaviorConfig implements IConfigModule {
     @CommandSuggestions(suggest = {"VANILLA", "BLOCK_SHAPE_VANILLA", "PAPER"})
     @ConfigInfo(name = "mode", comments =
             """
-                    Decides which collision logics will be used(Moonrise and Paper modified this for optimization but would also break some vanilla behaviours at the same time).
-                    Would be useful for fixing improper behaviours of some huge redstone machines
-                    Available Value:
+                    决定使用哪种碰撞逻辑（Moonrise 和 Paper 为优化改动了它，但同时会破坏部分原版行为）。
+                    可用于修复某些大型红石机械的异常行为。
+                    可选值：
                     VANILLA
                     BLOCK_SHAPE_VANILLA
                     PAPER""")

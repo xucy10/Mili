@@ -71,6 +71,10 @@ public final class LMili {
     /** §18 中心协调器（server-side install；plugin 端只读） */
     private static final AtomicReference<Coordinator> COORDINATOR = new AtomicReference<>();
 
+    /** Nexus 服务端—客户端协同门面（server-side install；plugin 端只读） */
+    private static final AtomicReference<fun.bm.mili.lmili.api.nexus.NexusApi> NEXUS =
+            new AtomicReference<>();
+
     private LMili() {}
 
     @NotNull
@@ -131,6 +135,7 @@ public final class LMili {
         I18N_REF.set(null);
         METRICS_REG.set(null);
         COORDINATOR.set(null);
+        NEXUS.set(null);
     }
 
     /**
@@ -288,6 +293,24 @@ public final class LMili {
     /** server-side：装配中心协调器（幂等；由 LMili 运行时引导调用）。 */
     public static void installCoordinator(@NotNull Coordinator coordinator) {
         COORDINATOR.set(coordinator);
+    }
+
+    // ================== Nexus 协同门面 API ==================
+
+    /**
+     * 当前 Nexus 服务端—客户端协同门面（未装配返回 {@code null}）。
+     *
+     * <p>插件优先通过 {@code fun.bm.mili.lmili.api.nexus.Nexus.get()} 访问，
+     * 那里有完整的空值检查与降级示例。
+     */
+    @Nullable
+    public static fun.bm.mili.lmili.api.nexus.NexusApi nexus() {
+        return NEXUS.get();
+    }
+
+    /** server-side：装配 Nexus 门面（幂等覆盖；由 Nexus 组件启动/停止时调用）。 */
+    public static void installNexus(@Nullable final fun.bm.mili.lmili.api.nexus.NexusApi api) {
+        NEXUS.set(api);
     }
 
     // ================== §11 P2-3 Plugin i18n 适配 API ==================

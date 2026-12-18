@@ -27,8 +27,10 @@ import java.util.zip.CRC32;
  * 22+N    4     CRC32(header + payload)
  * </pre>
  *
- * <p><b>线程模型</b>：非线程安全。每个会话独享一个 framer，由该会话的
- * 网络线程串行驱动；跨线程访问必须由调用方同步。
+ * <p><b>线程模型</b>：每个会话独享一个 framer。解码（网络线程）与 {@link #clear()}
+ * （连接退出监听器/定时任务，可能是任意线程）可能并发，因此涉及 {@code partials}
+ * 的读写入口均加了内部同步；{@link #encode} 不触碰重组状态，无需同步。
+     * （Mili start - fix：S-23 —— 此前 decode 与 clear 可并发访问 partials。）
  */
 public final class NexusFramer {
 
@@ -152,7 +154,7 @@ public final class NexusFramer {
      * 解码一帧。分片消息在收齐前返回 {@link DecodeKind#PENDING}，
      * 收齐后返回 {@link DecodeKind#COMPLETE} 并携带完整载荷。
      */
-    public Decoded decode(final byte[] raw) {
+    public synchronized Decoded decode(final byte[] raw) {
         if (raw == null || raw.length < HEADER_SIZE + 4) {
             return Decoded.error("frame shorter than header+crc");
         }
@@ -282,17 +284,17 @@ public final class NexusFramer {
     }
 
     /** 当前未完成重组数量。 */
-    public int incompleteCount() {
+    public synchronized int incompleteCount() {
         return this.partials.size();
     }
 
     /** 历史未完成重组峰值（诊断用）。 */
-    public long incompleteHighWater() {
+    public synchronized long incompleteHighWater() {
         return this.incompleteHighWater;
     }
 
-    /** 清空所有未完成重组（会话结束时调用）。 */
-    public void clear() {
+    /** 清空所有未完成重组（会话结束时调用；与 decode 互斥）。 */
+    public synchronized void clear() {
         this.partials.clear();
     }
 

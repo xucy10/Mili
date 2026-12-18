@@ -284,6 +284,7 @@ public final class RegionTickDispatcher {
                 if (op.ownerRegionId == currentRegionId) {
                     // 同 region：当前 tick thread 直接执行
                     op.op.run();
+                    ops.recordDrained();
                 } else if (scheduler != null) {
                     // 跨 region：通过 MiliScheduler 调度到目标 owner
                     final Runnable body = op.op;
@@ -294,19 +295,22 @@ public final class RegionTickDispatcher {
                                     .name("deferred-forward-" + op.category + "@" + op.chunkPos)
                                     .build();
                     scheduler.submit(task);
+                    ops.recordDrained();
                 } else {
                     // 共享 scheduler 未接线 —— 跨 region ops 记入拒绝计数（无静默丢失）
                     com.mojang.logging.LogUtils.getLogger().warn(
                             "[RegionTickDispatcher] Cross-owner deferred op for region #{} "
                                     + "dropped (no shared scheduler attached): chunkPos={}, category={}",
                             op.ownerRegionId, op.chunkPos, op.category);
-                    // 由于 DeferredChunkOp 没有按状态细粒度计数器，我们复用 enqueued/drained
-                    // 差值 + 日志作为可观测性；真正的拒绝计数应由 MiliScheduler 接入层提供。
+                    // Mili start - fix: 精确拒绝计数（改造前只能靠 enqueued/drained 差值估算）
+                    ops.recordRejected();
+                    // Mili end
                 }
             } catch (Throwable t) {
                 com.mojang.logging.LogUtils.getLogger().error(
                         "[RegionTickDispatcher] Deferred op failed: chunkPos={}, owner={}, category={}",
                         op.chunkPos, op.ownerRegionId, op.category, t);
+                ops.recordRejected();
             }
         }
     }
@@ -364,11 +368,19 @@ public final class RegionTickDispatcher {
         }
         final NodeScheduler previous = this.dagNodeScheduler;
 
-        // P0-1 核心：真正完成依赖注入 —— DAG executor 使用共享 scheduler 的适配器，
-        // 而不是同 region 快路径。
-        final MiliSchedulerNodeScheduler sharedRouter = new MiliSchedulerNodeScheduler(sharedScheduler);
-        this.dagNodeScheduler = sharedRouter;
-        this.dagExecutor.setNodeScheduler(sharedRouter);
+        // Mili start - fix: 不再把 DAG 节点整体改投共享 carrier。
+        // 共享 MiliScheduler 的 worker 与 region tick 是同一批 MiliTickThread（见
+        // MiliSchedulerHolder/MiliTickRegionScheduler）：region tick 线程在
+        // awaitTickCompletion 等待本 region 的 DAG 完成时不会消费 carrier 队列，
+        // 而 carrier 又只能由这批线程消费 —— 自锁，表现为每 tick 4s 零完成
+        // （chunks=2 也复现，且区块刻执行体完全没有输出）。
+        // 改用 Composite：global/同 region 节点在 region tick 线程内联执行，
+        // 跨 region 节点仍由 LMiliRegionNodeScheduler 路由到目标 region。
+        final NodeScheduler composite =
+                new fun.bm.mili.lmili.thread.regiontick.executor.CompositeNodeScheduler(
+                        this.sameRegionScheduler);
+        this.dagNodeScheduler = composite;
+        this.dagExecutor.setNodeScheduler(composite);
         this.attachedScheduler = sharedScheduler;
 
         if (sharedScheduler.isShutdown()) {
@@ -422,6 +434,9 @@ public final class RegionTickDispatcher {
         stats.put("pending_chunk_ticks", chunkDispatcher.getPendingChunkTickCount());
         stats.put("chunk_tick_timeouts", chunkDispatcher.getTotalTimeouts());
         stats.put("async_catcher_refs", asyncCatcherManager.getRefCount());
+        // Mili start - empty world stripper: 剥离决策/跳过计数（默认关闭时全为 0）
+        stats.putAll(EmptyWorldStripper.getStats());
+        // Mili end
         stats.put("shutdown", this.shutdown.get());
         return stats;
     }

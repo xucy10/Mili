@@ -192,9 +192,10 @@ public final class ModernDagTickExecutor implements RegionTickExecutor {
      * worker / slice / context，交给 {@code fallbackExecutor}（即 {@link LMiliTickExecutor}）
      * 执行真正的 chunk tick。</p>
      *
-     * <p><b>语义等价性</b>：节点 regionId 声明为 {@link CompiledDag#GLOBAL_REGION_ID}，
-     * 经 {@code CompositeNodeScheduler}/{@code SameRegionNodeScheduler} 判定为同线程快路径
-     * （当前 region tick 线程内联），因此执行时机与原先的直接调用一致，不引入跨线程 tick。</p>
+     * <p><b>语义</b>：节点声明为 {@link CompiledDag#DYNAMIC_REGION_ID}，执行引擎在派发时
+     * 取本次 slice 的真实 regionId —— 每个 region 的 chunk tick 走各自的 Region Worker
+     * 并行执行，而不再全部落入 GLOBAL(-1) 单飞队列（改造前多 region 并行名存实亡）。
+     * 若上下文缺失有效 region，退化为 GLOBAL 语义，行为与原先一致。</p>
      *
      * <p><b>失败语义</b>：若节点执行时拿不到 slice 绑定（不应发生），直接抛异常让 DAG
      * fail —— 调用方可通过完成阶段观察到，不会静默漏 tick。</p>
@@ -212,7 +213,7 @@ public final class ModernDagTickExecutor implements RegionTickExecutor {
             throw new IllegalArgumentException(
                     "System name mismatch: name='" + name + "', profile.name()='" + profile.name() + "'");
         }
-        this.systemGraph.register(profile, CompiledDag.GLOBAL_REGION_ID, ctx -> {
+        this.systemGraph.register(profile, CompiledDag.DYNAMIC_REGION_ID, ctx -> {
             final RegionTickSliceExecution execution = ctx.execution();
             if (execution == null) {
                 throw new IllegalStateException(

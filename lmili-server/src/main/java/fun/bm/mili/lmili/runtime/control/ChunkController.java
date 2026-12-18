@@ -13,7 +13,7 @@ import java.util.function.BiConsumer;
  * Chunk 系统的控制入口（ARCHITECTURE_AdaptiveRuntime.md §3.6）。
  *
  * <p>接入现有：ChunkTickDispatcher、PlayerChunkPreloader、CrossRegionChunkPreloader、
- * AsyncChunkAccessor、SaveAllUtil。禁止 Chunk 自己开线程 —— 一切异步经 Scheduler/IO 通道。
+ * AsyncChunkAccessor 等。禁止 Chunk 自己开线程 —— 一切异步经 Scheduler/IO 通道。
  *
  * <p><strong>紧急保存也不直接写 IOController</strong>（D-23）：任何"改变行为"的调用必须出自
  * PolicyController 编排 —— 本控制器经受控通道提交 SET_FLUSH_PRIORITY 命令。

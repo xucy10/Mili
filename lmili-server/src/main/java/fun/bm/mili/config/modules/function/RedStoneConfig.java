@@ -6,9 +6,9 @@ import fun.bm.mili.lmili.config.flags.ConfigInfo;
 import fun.bm.mili.lmili.enums.EnumConfigCategory;
 
 @ConfigClassInfo(category = EnumConfigCategory.FUNCTION, name = "redstone", comments = """
-        Redstone configuration (stub)""")
+        红石配置（桩）""")
 public class RedStoneConfig implements IConfigModule {
     @ConfigInfo(name = "shears", comments = """
-            Whether shears can act as a wrench for redstone components""")
+            剪刀能否作为红石元件的扳手使用""")
     public static boolean shears = false;
 }

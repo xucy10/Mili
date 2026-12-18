@@ -21,6 +21,7 @@ final class OLinearRuntimeModule implements RuntimeModule {
 
     private static final Logger LOGGER = org.slf4j.LoggerFactory.getLogger(OLinearRuntimeModule.class);
 
+    private volatile MiliRuntime runtime;
     private volatile boolean lastOLinearEnabled = true;
     private volatile int lastIoWorkers = -1;
 
@@ -31,6 +32,7 @@ final class OLinearRuntimeModule implements RuntimeModule {
 
     @Override
     public void onRuntimeStart(final MiliRuntime runtime) {
+        this.runtime = runtime;
         this.lastOLinearEnabled = runtime.policy().snapshot().oLinearEnabled();
         this.lastIoWorkers = runtime.policy().snapshot().ioWorkers();
         LOGGER.info("[OLinearRuntimeModule] Started (oLinearEnabled={}, ioWorkers={})",
@@ -39,25 +41,37 @@ final class OLinearRuntimeModule implements RuntimeModule {
 
     @Override
     public void onPolicyChange(final RuntimePolicySnapshot policy) {
-        if (policy == null) {
+        if (policy == null || this.runtime == null) {
             return;
         }
-        // oLinearEnabled：关闭时把所有受管 region 的 flush 优先级降到最低
-        // （不删除数据 —— IO_PRESSURE 下的延期是"暂缓"而非"丢弃"）。
+        // Mili start - fix: 快照必须真正落到执行器，而不只是更新本地副本。
+        // oLinearEnabled：停用自适应反馈环（派发不再因 IO 压力延期）。
         if (policy.oLinearEnabled() != this.lastOLinearEnabled) {
             this.lastOLinearEnabled = policy.oLinearEnabled();
+            applySafely("oLinearEnabled", () -> this.runtime.io().setOLinearEnabled(this.lastOLinearEnabled));
             LOGGER.info("[OLinearRuntimeModule] oLinearEnabled -> {}", this.lastOLinearEnabled);
         }
 
         // ioWorkers：按策略调整 IO worker 池大小（受 IOController 内部钳制）
         if (policy.ioWorkers() > 0 && policy.ioWorkers() != this.lastIoWorkers) {
             this.lastIoWorkers = policy.ioWorkers();
+            applySafely("ioWorkers", () -> this.runtime.io().setWorkerCount(this.lastIoWorkers));
             LOGGER.info("[OLinearRuntimeModule] ioWorkers -> {}", this.lastIoWorkers);
+        }
+    }
+
+    /** 策略应用失败不得静默：记录告警并保留旧值语义（下次变更重试）。 */
+    private void applySafely(final String field, final Runnable action) {
+        try {
+            action.run();
+        } catch (final Throwable t) {
+            LOGGER.warn("[OLinearRuntimeModule] failed to apply {} to IO executor", field, t);
         }
     }
 
     @Override
     public void onRuntimeShutdown(final MiliRuntime runtime) {
+        this.runtime = null;
         LOGGER.info("[OLinearRuntimeModule] Stopped");
     }
 

@@ -1,6 +1,8 @@
 package fun.bm.mili.api;
 
+import fun.bm.mili.api.content.ContentTickRegistry;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.jetbrains.annotations.NotNull;
 
@@ -101,6 +103,39 @@ public interface Scheduler {
     default @NotNull CancellableTask runDelayedCancellable(@NotNull Runnable task, long delay, @NotNull TimeUnit unit) {
         this.runDelayed(task, delay, unit);
         return CancellableTask.NONE;
+    }
+
+    /**
+     * 获取绑定到指定区块的调度器（Mili start - fix：开放给插件的区块级调度能力）。
+     *
+     * <p>返回的调度器把任务落到目标区块所属区域的 tick 上下文执行，任务体内可以直接
+     * 读写该区域的世界状态，但每次提交都必须能归因到一个已注册且允许调度的插件身份，
+     * 并消耗该身份的并发、在途与提交预算额度；超出即被拒绝，绝不排队等待。</p>
+     *
+     * <p>未装配实现（例如运行在非 Folia 平台或功能关闭）时返回静默丢弃的
+     * {@link BlockScheduler#NOOP}：提交不会抛异常，但也不会执行，调用方需以
+     * {@link #version()} 与 {@link Mili#isSupported()} 判断可用性。</p>
+     *
+     * @param world  目标世界（必须已注册）
+     * @param chunkX 区块 X
+     * @param chunkZ 区块 Z
+     * @return 该区块的调度器；不会为 null
+     */
+    default @NotNull BlockScheduler forChunk(@NotNull World world, int chunkX, int chunkZ) {
+        return BlockScheduler.NOOP;
+    }
+
+    /**
+     * 获取内容时间刻登记入口（Mili start - fix：新增内容的专有时间刻）。
+     *
+     * <p>用于植物、自定义方块等需要按固定周期在自身所在位置执行的逻辑。登记模板后
+     * 通过句柄把具体坐标 {@code track} 进去；实例随区块卸载自动失效，超预算自动顺延
+     * 并计入审计。未装配实现返回静默丢弃的 {@link ContentTickRegistry#NOOP}。</p>
+     *
+     * @return 内容 tick 登记入口；不会为 null
+     */
+    default @NotNull ContentTickRegistry contentTicking() {
+        return ContentTickRegistry.NOOP;
     }
 
     /**

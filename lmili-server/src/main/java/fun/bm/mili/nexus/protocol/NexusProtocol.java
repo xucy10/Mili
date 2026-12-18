@@ -23,7 +23,7 @@ public final class NexusProtocol {
     public static final int PROTOCOL_MAJOR = 2;
 
     /** 协议次版本（兼容的增量字段/任务扩展时 +1，主版本不变）。 */
-    public static final int PROTOCOL_MINOR = 0;
+    public static final int PROTOCOL_MINOR = 3;
 
     /** 线格式 version 字节所用的主版本（别名，等价于 {@link #PROTOCOL_MAJOR}）。 */
     public static final int PROTOCOL_VERSION = PROTOCOL_MAJOR;

@@ -141,6 +141,9 @@ public class OptimizedLinearRegionFile extends AbstractRegionFile {
 
     // Mili start - perf: reuse the swap-file header buffer (allocated once) across compacts.
     private final ByteBuffer swapFileHeaderBuffer = ByteBuffer.allocate(this.headerSize());
+    // Mili start - perf: persistSectorMetadata 的复用缓冲（17B sector 表项 + 8B acquired index）。
+    /** 仅在 regionObjectLock.writeLock() 内使用，故无需额外同步。 */
+    private final ByteBuffer sectorMetaBuffer = ByteBuffer.allocate(Sector.sizeOfSingle() + Long.BYTES);
     // Mili end
 
     // Mili start - Stage A2 读取优化：gather read batch buffer 复用。
@@ -625,23 +628,41 @@ public class OptimizedLinearRegionFile extends AbstractRegionFile {
     // still-valid entry in place rather than one pointing at half-written data. Only ever invoked
     // under regionObjectLock.writeLock().
     void persistSectorMetadata(int index) throws IOException {
-        final Sector sector = this.sectors[index];
-        final ByteBuffer entry = sector.getEncoded(); // 17 bytes, flipped
+        // Mili start - perf: 原来每个 sector 写要发两次小 write（17B 表项 + 8B acquired index）
+        // 并各自 new 一个 ByteBuffer。这里改用实例复用缓冲；且 index==0 时两段在文件中相邻
+        // （[13,21)+[21,38)），合并成一次 25B 写，直接省下一次系统调用。
+        // 本方法始终在 regionObjectLock.writeLock() 内调用（见 Sector.store），故复用安全。
+        final ByteBuffer buf = this.sectorMetaBuffer;
+        if (index == 0) {
+            buf.clear();
+            buf.putLong(this.currentAcquiredIndex);
+            this.sectors[0].encodeInto(buf);
+            buf.flip();
+            long offset = SWAP_HEADER_ACQUIRED_INDEX_OFFSET;
+            while (buf.hasRemaining()) {
+                offset += this.swapFileChannel.write(buf, offset);
+            }
+            return;
+        }
 
+        buf.clear();
+        this.sectors[index].encodeInto(buf); // 17 bytes
+        buf.flip();
         long offset = SWAP_HEADER_SECTOR_TABLE_OFFSET + (long) index * Sector.sizeOfSingle();
-        while (entry.hasRemaining()) {
-            offset += this.swapFileChannel.write(entry, offset);
+        while (buf.hasRemaining()) {
+            offset += this.swapFileChannel.write(buf, offset);
         }
 
         // Also persist the append pointer so recovery does not have to rely on recalculating it
         // (recalculation is still done on recovery for safety with older swap files).
-        final ByteBuffer acquired = ByteBuffer.allocate(Long.BYTES);
-        acquired.putLong(this.currentAcquiredIndex);
-        acquired.flip();
+        buf.clear();
+        buf.putLong(this.currentAcquiredIndex);
+        buf.flip();
         offset = SWAP_HEADER_ACQUIRED_INDEX_OFFSET;
-        while (acquired.hasRemaining()) {
-            offset += this.swapFileChannel.write(acquired, offset);
+        while (buf.hasRemaining()) {
+            offset += this.swapFileChannel.write(buf, offset);
         }
+        // Mili end
     }
     // Mili end
 
@@ -657,8 +678,9 @@ public class OptimizedLinearRegionFile extends AbstractRegionFile {
         buffer.putLong(this.currentAcquiredIndex); // Acquired index
 
         for (Sector sector : this.sectors) {
-            // encode each sector
-            buffer.put(sector.getEncoded());
+            // Mili start - perf: 直接编码进复用的 header buffer，避免每次 sync/compact 分配 N 个 17B ByteBuffer
+            sector.encodeInto(buffer);
+            // Mili end
         }
 
         buffer.flip();

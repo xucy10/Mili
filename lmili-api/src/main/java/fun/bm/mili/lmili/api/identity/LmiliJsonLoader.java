@@ -124,6 +124,9 @@ public final class LmiliJsonLoader {
         }
 
         final List<String> deps = obj.stringList("dependencies");
+        // Mili start - fix: 解析细粒度权限声明（"permissions": ["action", ...]）
+        final List<String> permissions = obj.stringList("permissions");
+        // Mili end
         final String trustStr = obj.string("trust");
         PluginTrustLevel trust = PluginTrustLevel.UNKNOWN;
         if (trustStr != null) {
@@ -160,8 +163,44 @@ public final class LmiliJsonLoader {
         final Boolean resourcePackValue = obj.bool("resourcePack");
         final boolean resourcePack = Boolean.TRUE.equals(resourcePackValue);
         // Mili end
+
+        // Mili start - fix: 解析主类声明（"mainClass"）与互斥/能力声明（conflicts/provides）。
+        // mainClass 取值：单个全限定类名、类名数组，或字面量 "all"（全量校验）。
+        // 未声明时 mainClasses 为空表，运行时回退到 plugin.yml 的 main-class。
+        final String mainClassSingle = obj.string("mainClass");
+        final List<String> mainClassList = obj.stringList("mainClass");
+        final boolean checkAll;
+        final List<String> mainClasses;
+        if (mainClassSingle != null && mainClassSingle.equalsIgnoreCase("all")) {
+            checkAll = true;
+            mainClasses = List.of();
+        } else if (mainClassSingle != null && !mainClassSingle.isBlank()) {
+            checkAll = false;
+            mainClasses = List.of(mainClassSingle);
+        } else if (mainClassList != null && !mainClassList.isEmpty()) {
+            if (mainClassList.stream().anyMatch(s -> s != null && s.equalsIgnoreCase("all"))) {
+                checkAll = true;
+                mainClasses = List.of();
+            } else {
+                checkAll = false;
+                mainClasses = List.copyOf(mainClassList);
+            }
+        } else {
+            checkAll = false;
+            mainClasses = List.of();
+        }
+
+        final List<String> conflicts = obj.stringList("conflicts");
+        final List<String> provides = obj.stringList("provides");
+        // Mili end
+
         return new Loaded(id, name, version, publisher, type, parent,
-                deps == null ? List.of() : List.copyOf(deps), trust, delegation, abi, resourcePack);
+                deps == null ? List.of() : List.copyOf(deps),
+                permissions == null ? List.of() : List.copyOf(permissions),
+                trust, delegation, resourcePack, mainClasses, checkAll,
+                conflicts == null ? List.of() : List.copyOf(conflicts),
+                provides == null ? List.of() : List.copyOf(provides),
+                abi);
     }
 
     /** Lenient variant: returns {@code null} instead of throwing. */
@@ -183,10 +222,18 @@ public final class LmiliJsonLoader {
         private final PluginType type;
         private final Optional<PluginId> parent;
         private final List<String> dependencies;
+        // Mili start - fix: lmili.json 声明的细粒度权限动作列表
+        private final List<String> permissions;
         private final PluginTrustLevel trust;
         private final SchedulerDelegation delegation;
-        private final @org.jetbrains.annotations.Nullable fun.bm.mili.lmili.api.abi.AbiDeclaration abi;
         private final boolean resourcePack;
+        // Mili start - fix: 主类声明范围与互斥/能力声明
+        private final List<String> mainClasses;
+        private final boolean checkAll;
+        private final List<String> conflicts;
+        private final List<String> provides;
+        // Mili end
+        private final @org.jetbrains.annotations.Nullable fun.bm.mili.lmili.api.abi.AbiDeclaration abi;
 
         Loaded(@NotNull final PluginId id,
                @NotNull final String name,
@@ -195,10 +242,17 @@ public final class LmiliJsonLoader {
                @NotNull final PluginType type,
                @NotNull final Optional<PluginId> parent,
                @NotNull final List<String> dependencies,
+               @NotNull final List<String> permissions,
                @NotNull final PluginTrustLevel trust,
                @NotNull final SchedulerDelegation delegation,
-               @org.jetbrains.annotations.Nullable final fun.bm.mili.lmili.api.abi.AbiDeclaration abi,
-               final boolean resourcePack) {
+               final boolean resourcePack,
+               // Mili start - fix: 主类声明范围与互斥/能力声明
+               @NotNull final List<String> mainClasses,
+               final boolean checkAll,
+               @NotNull final List<String> conflicts,
+               @NotNull final List<String> provides,
+               @org.jetbrains.annotations.Nullable final fun.bm.mili.lmili.api.abi.AbiDeclaration abi) {
+            // Mili end
             this.id = id;
             this.name = name;
             this.version = version;
@@ -206,10 +260,17 @@ public final class LmiliJsonLoader {
             this.type = type;
             this.parent = parent;
             this.dependencies = dependencies;
+            this.permissions = permissions;
             this.trust = trust;
             this.delegation = delegation;
-            this.abi = abi;
             this.resourcePack = resourcePack;
+            // Mili start - fix: 主类声明范围与互斥/能力声明
+            this.mainClasses = mainClasses;
+            this.checkAll = checkAll;
+            this.conflicts = conflicts;
+            this.provides = provides;
+            // Mili end
+            this.abi = abi;
         }
 
         @NotNull public PluginId id() { return id; }
@@ -219,15 +280,36 @@ public final class LmiliJsonLoader {
         @NotNull public PluginType type() { return type; }
         @NotNull public Optional<PluginId> parentId() { return parent; }
         @NotNull public List<String> dependencies() { return dependencies; }
+        /** Mili start - fix: 已声明的细粒度权限动作列表（未声明为空表）。 */
+        @NotNull public List<String> permissions() { return permissions; }
+        // Mili end
         @NotNull public PluginTrustLevel trust() { return trust; }
         /** §C LMili Required: 调度委托策略（默认 LMILI_REQUIRED） */
         @NotNull public SchedulerDelegation delegation() { return delegation; }
 
+        /**
+         * Mili start - fix: 是否申请资源包专用线程通道。
+         *
+         * <p>声明 {@code "resourcePack": true} 的插件，其资源包相关事件与自定义
+         * 工作由 LMili 派发到该插件独占的线程上执行；未声明为 {@code false}。</p>
+         */
+        public boolean resourcePack() { return resourcePack; }
+        // Mili end
+
+        // Mili start - fix: 主类声明（空表表示回退 plugin.yml），checkAll 为全量校验语义
+        /** 声明的主类根节点；空表表示未声明，运行时回退到 plugin.yml 的 main-class。 */
+        @NotNull public List<String> mainClasses() { return mainClasses; }
+        /** 是否为「全量校验」语义（lmili.json 中 mainClass 声明为 all）。 */
+        public boolean checkAll() { return checkAll; }
+        /** 声明的互斥插件 id 列表（冲突检测用，可为空）。 */
+        @NotNull public List<String> conflicts() { return conflicts; }
+        /** 声明对外提供的能力名（冲突检测用，可为空）。 */
+        @NotNull public List<String> provides() { return provides; }
+        // Mili end
+
         /** lmili-abi 声明；未声明时为 null（注册门禁将拒绝该插件）。 */
         @org.jetbrains.annotations.Nullable
         public fun.bm.mili.lmili.api.abi.AbiDeclaration abi() { return abi; }
-        /** 资源包专用线程通道声明；默认 false。 */
-        public boolean resourcePack() { return resourcePack; }
 
         public boolean hasParent() { return parent.isPresent(); }
     }

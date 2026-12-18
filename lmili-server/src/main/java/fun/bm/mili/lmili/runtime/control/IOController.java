@@ -144,6 +144,11 @@ public final class IOController {
         bridge.setIoPressure(pressure);
     }
 
+    /** OLinear 自适应反馈开关（策略层 oLinearEnabled 下发生效；Mili start - fix 接线） */
+    public void setOLinearEnabled(boolean enabled) {
+        bridge.setAdaptiveEnabled(enabled);
+    }
+
     // ================= 供其他模块只读查询（非阻塞、无锁读） =================
 
     /** 是否饱和（IOState.level 高于 BUSY） */

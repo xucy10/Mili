@@ -39,6 +39,8 @@ public class NetworkOptimizer {
     // Per-player packet counter for the current tick, reset every tick via swap
     // Mili start - fix: non-final so it can be swapped atomically instead of cleared
     private static volatile ConcurrentHashMap<java.util.UUID, AtomicInteger> playerPacketCounts = new ConcurrentHashMap<>();
+    // Mili start - perf: 「每 tick 加入阶段发包上限」的计数器，由 onServerTick 复位
+    private static final AtomicLong joinPacketsThisTick = new AtomicLong(0L);
     // Mili end
     // Mili start - fix: use AtomicLong for thread-safe tick comparison
     private static final AtomicLong currentTick = new AtomicLong(-1);
@@ -148,11 +150,26 @@ public class NetworkOptimizer {
     }
 
     /**
+     * Mili start - perf: 全局 tick 钩子（供调度器调用）。
+     *
+     * <p>内部用 {@link #getServerTickSafe()} 取 tick，避开 Folia 下非 region 线程调用
+     * {@code Bukkit.getCurrentTick()} 抛异常的问题。模块未启用时为空操作。</p>
+     */
+    public static void onGlobalTickStart() {
+        if (!NetworkOptimizerConfig.enabled) return;
+        onServerTick(getServerTickSafe());
+    }
+    // Mili end
+
+    /**
      * Should be called once per server tick to reset per-player packet counters
      * and update adaptive compression.
      */
     public static void onServerTick(long serverTick) {
         if (!NetworkOptimizerConfig.enabled) return;
+        // Mili start - perf: 复位本 tick 的加入阶段突发计数
+        joinPacketsThisTick.set(0L);
+        // Mili end
         // Mili start - fix: use CAS to atomically check and update tick, preventing race condition
         // where two threads both pass the deduplication check
         long prev = currentTick.getAndSet(serverTick);
@@ -198,7 +215,10 @@ public class NetworkOptimizer {
         joinPacketsSent.add(count);
         int maxBurst = NetworkOptimizerConfig.maxJoinBurstPackets;
         if (maxBurst <= 0) return true; // no limit
-        return joinPacketsSent.sum() <= maxBurst;
+        // Mili start - perf: 语义为「每 tick 的加入阶段发包上限」。原实现比较累计和，
+        // 一旦超限就永久返回 false（区块再也不会发送），不可用；改为按 tick 计数。
+        return joinPacketsThisTick.addAndGet(count) <= maxBurst;
+        // Mili end
     }
 
     /**

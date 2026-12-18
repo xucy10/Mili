@@ -380,22 +380,38 @@ public final class UnifiedRuntime {
             worker.stop();
         }
 
-        // 等待 Worker 线程退出
+        // 等待 Worker 线程退出（Mili start - fix：S-13）
+        int alive = 0;
         for (UnifiedRuntimeWorker worker : workers) {
             try {
                 workerThreads[worker.workerId()].join(1000);
+                if (workerThreads[worker.workerId()].isAlive()) {
+                    alive++;
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                alive++;
             }
         }
 
         // 修复：SLF4J 使用 {} 占位符
         // 4 个参数但只有 3 个 {} 生效，末尾利用率永远打不出来。改为预格式化。
-        LOGGER.info("[UnifiedRuntime] Shutdown complete (ticks={}, tasks={}, steals={}, avgUtil={}%)",
-                deadlineScheduler.getTickCount(),
-                totalTasksCompleted.get(),
-                getTotalSteals(),
-                String.format("%.1f", getAverageUtilization() * 100));
+        if (alive == 0) {
+            LOGGER.info("[UnifiedRuntime] Shutdown complete (ticks={}, tasks={}, steals={}, avgUtil={}%)",
+                    deadlineScheduler.getTickCount(),
+                    totalTasksCompleted.get(),
+                    getTotalSteals(),
+                    String.format("%.1f", getAverageUtilization() * 100));
+        } else {
+            // join 超时 ≠ 线程已退出；必须显式报告「未完全关闭」，不能一律报 complete。
+            LOGGER.warn("[UnifiedRuntime] Shutdown INCOMPLETE: {}/{} workers still alive after join timeout "
+                            + "(ticks={}, tasks={}, steals={}, avgUtil={}%)",
+                    alive, workers.length,
+                    deadlineScheduler.getTickCount(),
+                    totalTasksCompleted.get(),
+                    getTotalSteals(),
+                    String.format("%.1f", getAverageUtilization() * 100));
+        }
     }
 
     public boolean isRunning() {

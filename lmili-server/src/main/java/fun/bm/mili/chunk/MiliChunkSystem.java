@@ -5,6 +5,7 @@ import fun.bm.mili.chunk.phase.HotnessUpdatePhase;
 import fun.bm.mili.chunk.phase.LifecyclePhase;
 import fun.bm.mili.chunk.phase.ViewDistancePhase;
 import fun.bm.mili.config.modules.optimizations.ChunkSystemConfig;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.scheduler.BukkitTask;
@@ -63,17 +64,10 @@ public final class MiliChunkSystem {
                     new LifecyclePhase(totalChunkUnloads)
             ));
 
-            ScheduledExecutorService newExecutor = Executors.newScheduledThreadPool(
-                    ChunkSystemConfig.asyncThreads,
-                    r -> {
-                        // Mili start - fix: append unique suffix to thread name for debugging
-                        Thread t = new Thread(r, "Mili-ChunkWorker-" + Thread.currentThread().threadId());
-                        t.setDaemon(true);
-                        t.setPriority(Thread.NORM_PRIORITY + 1);
-                        return t;
-                        // Mili end
-                    }
-            );
+            // Mili start - fix: 纳入受管执行器注册表（统一命名/daemon/关闭兼底）
+            ScheduledExecutorService newExecutor =
+                    ManagedExecutors.schedule("mili-chunk-system", ChunkSystemConfig.asyncThreads);
+            // Mili end
 
             for (World world : Bukkit.getWorlds()) {
                 newPipeline.registerWorld(world);
@@ -130,6 +124,9 @@ public final class MiliChunkSystem {
                 }
                 asyncExecutor = null;
             }
+            // Mili start - fix: 从受管注册表注销，允许重启
+            ManagedExecutors.unregister("mili-chunk-system");
+            // Mili end
 
             if (pipeline != null) {
                 pipeline.clear();

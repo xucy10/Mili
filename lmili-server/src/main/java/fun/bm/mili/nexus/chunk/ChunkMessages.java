@@ -1,5 +1,6 @@
 package fun.bm.mili.nexus.chunk;
 
+import fun.bm.mili.chunk.ChunkKey;
 import fun.bm.mili.nexus.protocol.ProtocolException;
 
 import java.nio.ByteBuffer;
@@ -15,6 +16,9 @@ import java.nio.ByteBuffer;
  *
  * <h3>ChunkStateUpdate（服务端 → 客户端）</h3>
  * <pre>int requested | int generated | int acked | int pending | int predictedChunkX | int predictedChunkZ | byte hasPrediction</pre>
+ *
+ * <h3>ChunkPosition（客户端 → 服务端，周期位置上报）</h3>
+ * <pre>float posX | float posY | float posZ</pre>
  */
 public final class ChunkMessages {
 
@@ -94,21 +98,33 @@ public final class ChunkMessages {
         }
     }
 
-    /** 区块 key 打包工具。 */
-    public static final class ChunkKey {
-        private ChunkKey() {
+    /**
+     * 玩家位置上报（客户端周期发送）。
+     *
+     * <p>只承载水平/垂直坐标，不含速度与视角；服务端自行从连续上报差分估算速度，
+     * 并与本地权威位置交叉校验（偏差过大时回退到本地数据）。
+     */
+    public record ChunkPosition(float posX, float posY, float posZ) {
+
+        public byte[] encode() {
+            final ByteBuffer buffer = ByteBuffer.allocate(12);
+            buffer.putFloat(this.posX);
+            buffer.putFloat(this.posY);
+            buffer.putFloat(this.posZ);
+            return buffer.array();
         }
 
-        public static long pack(final int chunkX, final int chunkZ) {
-            return ((long) chunkX << 32) | (chunkZ & 0xFFFFFFFFL);
+        public static ChunkPosition decode(final byte[] data) {
+            if (data == null || data.length < 12) {
+                throw new ProtocolException("chunk position too short");
+            }
+            final ByteBuffer buffer = ByteBuffer.wrap(data);
+            return new ChunkPosition(buffer.getFloat(), buffer.getFloat(), buffer.getFloat());
         }
 
-        public static int unpackX(final long key) {
-            return (int) (key >> 32);
-        }
-
-        public static int unpackZ(final long key) {
-            return (int) key;
+        /** 非有限值（NaN/无穷）视为非法上报。 */
+        public boolean valid() {
+            return Float.isFinite(this.posX) && Float.isFinite(this.posY) && Float.isFinite(this.posZ);
         }
     }
 }

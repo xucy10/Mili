@@ -1,6 +1,7 @@
 package fun.bm.mili.utils.network;
 
 import fun.bm.mili.config.modules.function.AsyncKeepaliveConfig;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import net.minecraft.network.Connection;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.util.Util;
@@ -9,7 +10,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -63,11 +63,9 @@ public final class AsyncKeepaliveManager {
             return;
         }
         if (STARTED.compareAndSet(false, true)) {
-            executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
-                Thread thread = new Thread(runnable, "Mili Async Keepalive");
-                thread.setDaemon(true);
-                return thread;
-            });
+            // Mili start - fix: 纳入受管执行器注册表（统一命名/daemon/关闭兜底）
+            executor = ManagedExecutors.schedule("async-keepalive", 1);
+            // Mili end
             executor.scheduleAtFixedRate(AsyncKeepaliveManager::tickAll, 1L, 1L, TimeUnit.SECONDS);
             LOGGER.info("Async keepalive manager started (timeout: {}s)", AsyncKeepaliveConfig.asyncKeepaliveTimeoutSeconds);
         }
@@ -89,6 +87,9 @@ public final class AsyncKeepaliveManager {
                     executor.shutdownNow();
                     Thread.currentThread().interrupt();
                 }
+                // Mili start - fix: 允许重启 —— 从受管注册表注销，避免同名重复注册异常
+                ManagedExecutors.unregister("async-keepalive");
+                // Mili end
                 executor = null;
             }
             ACTIVE_LISTENERS.clear();

@@ -16,15 +16,15 @@ import java.util.Set;
 public class SentryConfig implements IConfigModule {
 
     @ConfigInfo(name = "dsn", comments =
-            " Sentry DSN for improved error logging, leave blank to disable,\n" +
-                    " Obtain from https://sentry.io/")
+            " 用于改进错误日志的 Sentry DSN，留空则禁用。\n" +
+                    " 可从 https://sentry.io/ 获取。")
     public static String sentryDsn = "";
 
     @CommandSuggestions(suggest = {"OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "ALL"})
-    @ConfigInfo(name = "log_level", comments = " Logs with a level higher than or equal to this level will be recorded.")
+    @ConfigInfo(name = "log_level", comments = " 大于等于该等级的日志将被记录。")
     public static String logLevel = "WARN";
 
-    @ConfigInfo(name = "only_log_thrown", comments = " Only log with a Throwable will be recorded after enabling this.")
+    @ConfigInfo(name = "only_log_thrown", comments = " 启用后仅记录带 Throwable 的日志。")
     public static boolean onlyLogThrown = true;
 
     @Override

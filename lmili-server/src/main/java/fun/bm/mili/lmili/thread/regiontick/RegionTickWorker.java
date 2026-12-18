@@ -59,7 +59,9 @@ public final class RegionTickWorker implements Runnable {
             slice.state = RegionTickSlice.SliceState.CANCELLED;
             this.slicesDropped.increment();
             if (slice.context != null) {
-                slice.context.arriveSlice(slice.getGenerationId());
+                // Mili start - fix（S-11）：未执行的 slice 记为 dropped，不当正常完成
+                slice.context.dropSlice(slice.getGenerationId(), "worker not running");
+                // Mili end
             }
             return;
         }
@@ -73,7 +75,9 @@ public final class RegionTickWorker implements Runnable {
             dropped.state = RegionTickSlice.SliceState.CANCELLED;
             this.slicesDropped.increment();
             if (dropped.context != null) {
-                dropped.context.arriveSlice(dropped.getGenerationId());
+                // Mili start - fix（S-11）：同上，记为 dropped
+                dropped.context.dropSlice(dropped.getGenerationId(), "evicted by queue overflow");
+                // Mili end
             }
         }
         if (!this.taskQueue.offer(slice)) {
@@ -81,7 +85,9 @@ public final class RegionTickWorker implements Runnable {
             slice.state = RegionTickSlice.SliceState.CANCELLED;
             this.slicesDropped.increment();
             if (slice.context != null) {
-                slice.context.arriveSlice(slice.getGenerationId());
+                // Mili start - fix（S-11）：同上，记为 dropped
+                slice.context.dropSlice(slice.getGenerationId(), "queue full after eviction");
+                // Mili end
             }
             com.mojang.logging.LogUtils.getClassLogger().warn(
                     "[RegionTickWorker] {} queue full, dropping slice for region #{}",
@@ -109,7 +115,9 @@ public final class RegionTickWorker implements Runnable {
             remaining.state = RegionTickSlice.SliceState.CANCELLED;
             this.slicesAbandoned.increment();
             if (remaining.context != null) {
-                remaining.context.arriveSlice(remaining.getGenerationId());
+                // Mili start - fix（S-11）：关闭弃单同样不能算正常完成
+                remaining.context.dropSlice(remaining.getGenerationId(), "shutdown drain");
+                // Mili end
             }
         }
     }

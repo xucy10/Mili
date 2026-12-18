@@ -89,6 +89,15 @@ public final class MediaService {
         }
         final MediaSessionState state = states.computeIfAbsent(sender.playerId(),
                 id -> new MediaSessionState(Math.max(1, NexusConfig.mediaMaxTracksPerPlayer)));
+        // Mili start - fix（S-32）：入站处理与 setEnabled(false) 可能并发 ——
+        // 期间被停用时不得留下刚创建的状态，否则「关闭后重建」会残留。
+        if (!isRunning()) {
+            if (this.states.remove(sender.playerId(), state)) {
+                state.clear();
+            }
+            sender.sendError(HandshakeMessages.ErrorCode.FORBIDDEN, "media disabled");
+            return;
+        }
         try {
             state.start(play.trackId(), play.resourceId(), play.scope(), play.volume(),
                     play.loop(), Math.max(0, play.startMs()), play.regionRadiusChunks());
@@ -237,6 +246,26 @@ public final class MediaService {
         } catch (final IllegalArgumentException ignored) {
             // 轨道不存在：忽略
         }
+    }
+
+    /**
+     * 向指定玩家直接下发一条媒体控制命令（供插件 API 使用）。
+     *
+     * <p>不更新本地状态、不做作用域扇出：这是“服务端 → 单客户端”的下行路径，
+     * 与入站扇出路径相互独立。
+     *
+     * @return 是否成功入队
+     */
+    public boolean sendTo(final UUID playerId, final WireType type, final byte[] payload) {
+        if (!isRunning()) {
+            return false;
+        }
+        final NexusSession session = this.manager.sessionFor(playerId);
+        if (session == null || !session.isHandshaked()
+                || !session.hasCapability(CapabilitySet.MEDIA)) {
+            return false;
+        }
+        return session.send(type, payload);
     }
 
     private MediaSessionState stateFor(final NexusSession sender) {

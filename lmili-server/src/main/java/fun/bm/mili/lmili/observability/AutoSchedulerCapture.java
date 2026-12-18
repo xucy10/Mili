@@ -57,6 +57,16 @@ public final class AutoSchedulerCapture implements Listener, Runnable {
     private final AtomicLong sampleTicks = new AtomicLong(0);
     private volatile int taskId = -1;
 
+    // Mili start - fix: 延迟注册 —— 核心路径 POSTWORLD 阶段无任何插件可作家主，
+    // 等首个插件启用后再完成真正的 Bukkit 注册。用自重排的短延迟探针实现，
+    // 不新建线程、不用 Bukkit runTaskTimer（提交次数受限，见尝试上限）。
+    /** 是否已武装延迟注册探针（防重复武装；探针成功后复位，允许再次武装）。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean PROBE_ARMED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** 各次尝试的等待秒数（指数退避，最多 4 次：5s/15s/35s/75s 累计）。 */
+    private static final long[] PROBE_DELAYS_SECONDS = {5L, 10L, 20L, 40L};
+    // Mili end
+
     public AutoSchedulerCapture() {
         this(null);
     }
@@ -67,15 +77,94 @@ public final class AutoSchedulerCapture implements Listener, Runnable {
                 : (LMili.schedulerCapture() != null ? LMili.schedulerCapture() : new PluginSchedulerCaptureImpl());
     }
 
-    /** 注册到 Bukkit（启动后调用一次） */
+    /**
+     * 注册到 Bukkit（启动后调用一次）。
+     *
+     * <p>Mili start - fix: {@code owner == null} 直接跳过 —— 核心路径下
+     * {@code MiliOptimizations.init()} 由 {@code RegionTickBootstrap.init()} 在
+     * {@code TickRegions.start()}（POSTWORLD）阶段调用，此时尚无任何插件启用，
+     * {@code resolveHostPlugin()} 必然返回 null；而 {@code PaperEventManager.registerEvents}
+     * 会对 null owner 调 {@code isEnabled()} 抛 NPE（表现为每次启动一条 WARN 堆栈）。
+     * 该阶段确实没有可挂靠的宿主插件，属预期情形而非故障，故降级为 debug 日志。</p>
+     */
     public void registerSelf(org.bukkit.plugin.Plugin owner) {
+        if (owner != null) {
+            registerNow(owner);
+            return;
+        }
+        // Mili start - fix: 核心路径 POSTWORLD 阶段没有任何插件可作为 listener 宿主，
+        // 直接 registerEvents(null) 会被 PaperEventManager 解引用抛 NPE（每次启动一条 WARN）。
+        // 改为武装自重排探针：等首个插件启用后完成注册（详见 scheduleDeferredRegistration）。
+        LOGGER.debug("[AutoSchedulerCapture] no host plugin at boot (core path) — deferred registration armed");
+        scheduleDeferredRegistration();
+        // Mili end
+    }
+
+    /**
+     * 用给定宿主完成实际注册（Bukkit listener + 采样任务）。
+     */
+    private void registerNow(final org.bukkit.plugin.Plugin owner) {
         try {
             Bukkit.getPluginManager().registerEvents(this, owner);
             taskId = Bukkit.getScheduler().scheduleSyncRepeatingTask(owner, this, 100L, 100L);
-            LOGGER.info("[AutoSchedulerCapture] listening (sampling every 5s)");
+            LOGGER.info("[AutoSchedulerCapture] listening (sampling every 5s), host={}", owner.getName());
         } catch (Throwable t) {
             LOGGER.warn("[AutoSchedulerCapture] register failed", t);
         }
+    }
+
+    /**
+     * 武装延迟注册探针（幂等 —— 重复调用只保留第一个探针链）。
+     *
+     * <p>走 LMili 自有调度 {@code Mili.scheduler()}，不新建线程；调度器未就绪时
+     * （Noop）任务被安全丢弃，不会异常。</p>
+     */
+    private void scheduleDeferredRegistration() {
+        if (!PROBE_ARMED.compareAndSet(false, true)) {
+            return;
+        }
+        scheduleProbe(0);
+    }
+
+    /**
+     * 排下一次探测（指数退避，最多 {@link #PROBE_DELAYS_SECONDS.length} 次尝试）。
+     *
+     * <p>用「本轮结束才排下一轮」的自重排方式而不是固定周期任务 —— 与 LMili
+     * 插件侧红线一致；尝试次数受限，避免无插件的长跑服务器持续消耗匿名提交额度。</p>
+     */
+    private void scheduleProbe(final int attempt) {
+        if (attempt >= PROBE_DELAYS_SECONDS.length) {
+            PROBE_ARMED.set(false);
+            LOGGER.debug("[AutoSchedulerCapture] deferred registration abandoned — no host plugin after {} attempts",
+                    attempt);
+            return;
+        }
+        try {
+            fun.bm.mili.api.Mili.scheduler().runDelayed(
+                    () -> probeAndRegister(attempt),
+                    PROBE_DELAYS_SECONDS[attempt],
+                    java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Throwable t) {
+            LOGGER.debug("[AutoSchedulerCapture] failed to arm deferred probe: {}", t.toString());
+        }
+    }
+
+    /**
+     * 探测宿主插件：解析成功则完成注册并结束探针链；否则退避再探。
+     */
+    private void probeAndRegister(final int attempt) {
+        org.bukkit.plugin.Plugin host = null;
+        try {
+            host = fun.bm.mili.MiliOptimizations.resolveHostPlugin();
+        } catch (Throwable ignored) {
+            // PluginManager 暂不可用 —— 按无宿主处理
+        }
+        if (host == null) {
+            scheduleProbe(attempt + 1);
+            return;
+        }
+        PROBE_ARMED.set(false);
+        registerNow(host);
     }
 
     public void unregister() {

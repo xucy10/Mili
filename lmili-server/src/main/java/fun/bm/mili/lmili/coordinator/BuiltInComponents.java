@@ -3,6 +3,7 @@ package fun.bm.mili.lmili.coordinator;
 import com.mojang.logging.LogUtils;
 import fun.bm.mili.api.PluginThreadMonitor;
 import fun.bm.mili.api.SchedulerSecurityManager;
+import fun.bm.mili.api.SecurityPolicy;
 import fun.bm.mili.api.UnifiedSchedulerAPI;
 import fun.bm.mili.config.modules.function.RegionFormatConfig;
 import fun.bm.mili.lmili.enums.EnumRegionFormat;
@@ -462,11 +463,22 @@ final class BuiltInComponents {
 
                 // 缺口接入 1：UnifiedSchedulerAPI.initialize 此前零调用 ——
                 // securityManager / threadMonitor 恒 null，调度权限门禁失效。
-                // 宽松默认：审计模式（只记录违规不拦截），不改变现有插件行为。
+                //
+                // Mili start - fix: 默认启用强制策略（strict）。改造前此处固定 audit 模式，
+                // 且 SecurityPolicy 全仓无引用（死配置），违规只记录不拦截，无法防止
+                // 其他组件污染统一任务管理器。现在默认 enforce，并留一个明确的
+                // 降级开关：-Dlmili.security.policy=permissive 回退到仅审计。
                 try {
-                    final SchedulerSecurityManager securityManager = new SchedulerSecurityManager(false);
+                    final boolean permissive = "permissive".equalsIgnoreCase(
+                            System.getProperty("lmili.security.policy", "strict"));
+                    final SecurityPolicy policy = permissive
+                            ? SecurityPolicy.permissive() : SecurityPolicy.strict();
+                    final SchedulerSecurityManager securityManager =
+                            new SchedulerSecurityManager(policy.isEnforceMode());
+                    securityManager.applyPolicy(policy);
                     UnifiedSchedulerAPI.initialize(securityManager, new PluginThreadMonitor(securityManager));
-                    LOGGER.info("[Coordinator] UnifiedSchedulerAPI initialized (audit mode, default-permissive)");
+                    LOGGER.info("[Coordinator] UnifiedSchedulerAPI initialized (policy enforce={})",
+                            policy.isEnforceMode());
                 } catch (Throwable t) {
                     LOGGER.warn("[Coordinator] UnifiedSchedulerAPI initialize failed (permission gate stays passive)", t);
                 }

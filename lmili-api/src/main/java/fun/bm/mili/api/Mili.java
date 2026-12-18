@@ -1,5 +1,7 @@
 package fun.bm.mili.api;
 
+import fun.bm.mili.api.content.ContentRegistry;
+import fun.bm.mili.api.content.SimpleContentRegistry;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -12,6 +14,8 @@ import org.jetbrains.annotations.NotNull;
 public final class Mili {
 
     private static volatile Scheduler scheduler;
+
+    private static volatile ContentRegistry contentRegistry = new SimpleContentRegistry();
 
     private Mili() {}
 
@@ -66,6 +70,37 @@ public final class Mili {
      */
     public static void resetScheduler() {
         scheduler = null;
+    }
+
+    /**
+     * 获取全局内容登记表（Mili start - fix：新增内容的权威注册表）。
+     *
+     * <p>插件通过这里登记自定义物品/方块/方块实体，登记结果会经 Nexus 下发给客户端
+     * 作为权威注册表（见契约文档的渲染协作一节）。未装配服务端实现时返回进程内
+     * 的去重登记表，不会抛异常。</p>
+     *
+     * @return 全局内容登记表；不会为 null
+     */
+    public static @NotNull ContentRegistry contentRegistry() {
+        return contentRegistry;
+    }
+
+    /**
+     * Internal method: register the server-side content registry implementation.
+     * Called by LMili bootstrap after identity management is available.
+     *
+     * @param impl the server-side registry
+     */
+    public static void registerContentRegistry(@NotNull final ContentRegistry impl) {
+        contentRegistry = impl;
+    }
+
+    /**
+     * Internal method: reset the content registry.
+     * Called by LMili bootstrap on shutdown.
+     */
+    public static void resetContentRegistry() {
+        contentRegistry = new SimpleContentRegistry();
     }
 
     private static final class NoopScheduler implements Scheduler {

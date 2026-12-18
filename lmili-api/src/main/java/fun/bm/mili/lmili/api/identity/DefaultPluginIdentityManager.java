@@ -63,16 +63,37 @@ public final class DefaultPluginIdentityManager implements PluginIdentityManager
                 k -> new AtomicReference<>(new Slot(identity, List.of())));
         synchronized (ref) {
             Slot current = ref.get();
-            // Same id, same version → hot-reload: replace and keep no extra conflict.
+            // Same id, same version → hot-reload: the EXISTING entry wins and is
+            // returned unchanged (see PluginIdentityManager#register contract).
+            //
+            // Mili start - fix: 此前这里用传入的新身份（lmili.json 解析产物，status
+            // 恒为 DISCOVERED）整条替换 slot，会把运行期已推进到 ACTIVE 的身份打回
+            // DISCOVERED，导致插件后续提交调度被 requireScheduleSlot 以
+            // "status=DISCOVERED cannot submit scheduler tasks" 拒绝。
+            // status / trustLevel 是运行期托管字段（PluginIdentity#withStatus），
+            // 重新注册不应回退它们。bukkitName 只是旁路索引，仍按传入值刷新。
             if (current.identity.version().equals(identity.version())) {
-                final Slot next = new Slot(identity, current.conflicts);
-                ref.set(next);
-                updateOrderedView(id, identity);
-                if (identity.bukkitPluginName() != null) {
-                    byBukkitName.put(identity.bukkitPluginName(), id);
+                // Mili start - fix（S-15）：同 id + 同版本有两种情形：
+                //   (a) 同一 Bukkit 插件实例重复注册（热重载/重复 enable）→ 允许复用；
+                //   (b) 不同实例争用同一 id（bukkitPluginName 不同）→ 必须记冲突并拒绝，
+                //       否则后注册者会静默共享前者的 RuntimeContext / SchedulerDomain / 配额。
+                final String existingName = current.identity.bukkitPluginName();
+                final String incomingName = identity.bukkitPluginName();
+                if (existingName != null && incomingName != null && !existingName.equals(incomingName)) {
+                    final PluginIdentityConflict conflict = new PluginIdentityConflict(
+                            id, current.identity, identity, ConflictReason.INSTANCE_MISMATCH);
+                    ref.set(new Slot(current.identity, appendList(current.conflicts, conflict)));
+                    return current.identity;
                 }
-                return identity;
+                if (incomingName != null) {
+                    byBukkitName.put(incomingName, id);
+                }
+                // 视图按 id 记插入序：首次注册（current == identity）时也必须写入，
+                // 否则 getAll() 永远为空（原实现在这里顺带做了视图更新）。
+                updateOrderedView(id, current.identity);
+                return current.identity;
             }
+            // Mili end
 
             // Different version (or anything else mismatched) → conflict.
             final PluginIdentityConflict conflict = new PluginIdentityConflict(

@@ -23,6 +23,16 @@ public interface FlusherObserver {
     boolean onDispatch(@NotNull OptimizedLinearRegionFile file);
 
     /**
+     * sync 任务已成功提交进 IO 池、但尚未开始执行时回调（flusher checker 线程；默认空实现）。
+     *
+     * <p>用于把「已提交但仍在 ThreadPoolExecutor 等待队列中」的任务计入队列深度，
+     * 否则排水判断会低估真实积压（见 OLinearFlusherBridge 的 queuedSyncs）。</p>
+     */
+    default void onSyncQueued() {
+        // 默认空实现：旧观察者无需感知入队事件
+    }
+
+    /**
      * sync 任务实际进入 IO 池执行前回调（IO worker 线程；默认空实现）。
      *
      * <p>签名调整说明（不改语义）：设计文档 §3.16 的观察者钩子只有三个回调

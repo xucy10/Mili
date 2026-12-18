@@ -97,6 +97,14 @@ public final class RegionTickBootstrap {
             }
             // Mili end - fix: 接入 MiliOptimizations 死代码入口
 
+            // Mili start - empty world stripper: 无玩家世界的 tick 剥离门控（默认关闭）。
+            try {
+                EmptyWorldStripper.init();
+            } catch (Throwable t) {
+                LOGGER.warn("[RegionTickPool] EmptyWorldStripper init failed (stays disabled)", t);
+            }
+            // Mili end
+
             // Mili start - coordinator: 共享调度器已就绪 —— 启动全部协调器组件。
             // 组件按依赖拓扑序启动（scheduler → runtime → olinear-io / observability），
             // 此前这些组件由 MiliOptimizations.init() 负责，但那是死代码（无人调用），
@@ -147,6 +155,14 @@ public final class RegionTickBootstrap {
                 fun.bm.mili.lmili.coordinator.MiliCoordinatorBootstrap.shutdown();
             } catch (Throwable t) {
                 LOGGER.warn("[RegionTickPool] Coordinator shutdown failed", t);
+            }
+            // Mili end
+
+            // Mili start - empty world stripper: 清理残留世界状态
+            try {
+                EmptyWorldStripper.shutdown();
+            } catch (Throwable t) {
+                LOGGER.warn("[RegionTickPool] EmptyWorldStripper shutdown failed", t);
             }
             // Mili end
 

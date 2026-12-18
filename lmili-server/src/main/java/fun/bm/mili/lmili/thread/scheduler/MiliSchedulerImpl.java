@@ -499,9 +499,43 @@ public final class MiliSchedulerImpl implements MiliScheduler {
     }
 
     private void submitRegionTask(@NotNull RegionTask task, @NotNull DefaultTaskHandle handle) {
+        // Mili start - 携带区域上下文的任务改走 Folia/LMili 区域 tick 队列，
+        // 让它执行时就处于目标 chunk 所属 region 的 tick 线程（moonrise 上下文完整）。
+        // 若当前线程已是属主，queueOrExecuteTickTask 会直接内联执行。
+        final RegionTask.RegionContext context = task.regionContext();
+        if (context != null) {
+            submitToRegionQueue(task, handle, context);
+            return;
+        }
         // 性能优化：使用可复用的追踪任务包装器，避免匿名类开销
         RegionTask wrappedTask = new TrackedRegionTask(task, handle, metrics, diagnostics, false);
         workStealingCoordinator.submit(wrappedTask);
+    }
+
+    /**
+     * 把带区域上下文的任务投递到目标区块所属 region 的 tick 队列。
+     *
+     * <p>与通用 work-stealing 队列不同，区域 tick 队列中的任务会在
+     * {@code TickRegionScheduler.RegionScheduleHandle#runRegionTasks} 内被 Drain，
+     * 此时线程已设置 {@code currentTickingRegion}，方块/实体访问不再被 moonrise 拒绝。</p>
+     */
+    private void submitToRegionQueue(@NotNull RegionTask task, @NotNull DefaultTaskHandle handle,
+                                     @NotNull RegionTask.RegionContext context) {
+        final RegionTask tracked = new TrackedRegionTask(task, handle, metrics, diagnostics, false);
+        try {
+            io.papermc.paper.threadedregions.RegionizedServer.getInstance().taskQueue.queueOrExecuteTickTask(
+                    context.level(), context.chunkX(), context.chunkZ(), () -> {
+                        try {
+                            tracked.execute();
+                        } catch (Throwable t) {
+                            LOGGER.warn("[MiliScheduler] region-queue task {} failed", task.name(), t);
+                        }
+                    });
+        } catch (Throwable t) {
+            LOGGER.warn("[MiliScheduler] region queue unavailable for chunk ({}, {}) in {}, falling back to work-stealing",
+                    context.chunkX(), context.chunkZ(), context.level().getWorld().getName(), t);
+            workStealingCoordinator.submit(tracked);
+        }
     }
 
     private void submitBlockingTask(@NotNull RegionTask task, @NotNull DefaultTaskHandle handle) {

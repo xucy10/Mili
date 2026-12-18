@@ -26,8 +26,8 @@ import java.util.logging.Logger;
  * - 调度器 (RegionTickPool — 永久启用)
  * - 国际化 (I18n)
  *
- * 注意：RegionBalancer 和 SmartRegionManager 已废弃，
- * 被 RegionTickPool（Mili 统一调度器）完全替代。
+ * 历史上曾有 RegionBalancer / SmartRegionManager 两套独立均衡器，均已在本次配置清理中移除，
+ * 相关职责统一收敛到 RegionTickPool（Mili 统一调度器）。
  */
 public final class MiliOptimizations {
     private static final Logger LOGGER = Logger.getLogger("LMili");
@@ -121,10 +121,16 @@ public final class MiliOptimizations {
         }
 
         // 区块系统（配置门控，默认 false —— 默认行为不变）
-        if (ChunkSystemConfig.enabled && plugin != null) {
-            MiliChunkSystem.init(plugin);
+        // Mili start - fix: ChunkRegionBridge 不依赖 Bukkit plugin 宿主，此前与
+        // MiliChunkSystem 一起被 `&& plugin != null` 门控，导致完全 headless 的核心路径
+        // 即使开启 ChunkSystemConfig 也不会建立区块桥。
+        if (ChunkSystemConfig.enabled) {
+            if (plugin != null) {
+                MiliChunkSystem.init(plugin);
+            }
             ChunkRegionBridge.init();
         }
+        // Mili end
 
         // Mili 统一调度器（RegionTickPool — 永久启用）
         //
@@ -167,6 +173,15 @@ public final class MiliOptimizations {
 
         // Mili 统一调度器关闭
         RegionTickBootstrap.shutdown();
+
+        // Mili start - fix: 受管内部执行器统一兜底收尾 —— 改造前若干后台/清理
+        // scheduler（如区域任务 ID 注册表）不在任何关闭路径上，关服后仍残留线程。
+        try {
+            fun.bm.mili.lmili.runtime.exec.ManagedExecutors.shutdownAll();
+        } catch (Throwable t) {
+            LOGGER.warning("[Mili] ManagedExecutors shutdown failed: " + t.getMessage());
+        }
+        // Mili end
 
         LOGGER.info("[LMili] All optimizations shutdown");
     }

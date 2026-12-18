@@ -23,7 +23,7 @@ import java.util.function.Supplier;
  * MiliTickRegionScheduler 侧退避 5ms→50ms 重试，连续被拒 3 次走 soft 窗口（aging 防饥饿）。
  *
  * <p><strong>TPS 治理（D-14）</strong>：只写 {@link MiliTickRegionScheduler#tpsTarget} 字段；
- * <strong>禁止写 TIME_BETWEEN_TICKS</strong>（沿用 AdaptiveTPSManager 废弃注释的教训）。
+ * <strong>禁止写 TIME_BETWEEN_TICKS</strong>（沿用早期 TPS 治理实现废弃的教训）。
  */
 public final class TickController {
 

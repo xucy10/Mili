@@ -7,14 +7,14 @@ import fun.bm.mili.lmili.config.flags.HotReloadUnsupported;
 import fun.bm.mili.lmili.enums.EnumConfigCategory;
 
 @ConfigClassInfo(category = EnumConfigCategory.FUNCTION, name = "async-keepalive", comments = """
-        Async keepalive handling (network stability)""")
+        异步 keepalive 处理（网络稳定性）""")
 public class AsyncKeepaliveConfig implements IConfigModule {
     @HotReloadUnsupported
     @ConfigInfo(name = "enable", comments = """
-            Whether keepalive processing runs on the async keepalive manager""")
+            keepalive 处理是否由异步 keepalive 管理器执行""")
     public static boolean asyncKeepalive = true;
 
     @ConfigInfo(name = "timeout-seconds", comments = """
-            Keepalive timeout in seconds before a connection is disconnected""")
+            连接被断开前的 keepalive 超时时间（秒）""")
     public static int asyncKeepaliveTimeoutSeconds = 30;
 }

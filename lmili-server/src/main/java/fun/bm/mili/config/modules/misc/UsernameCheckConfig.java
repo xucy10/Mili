@@ -7,7 +7,7 @@ import fun.bm.mili.lmili.enums.EnumConfigCategory;
 
 @ConfigClassInfo(category = EnumConfigCategory.MISC, name = "username_checks")
 public class UsernameCheckConfig implements IConfigModule {
-    @ConfigInfo(name = "enabled", comments = "Decide whether the username checks are enabled, \n" +
-            " you could disable it if your players are using Chinese username but also notification any security impacts caused by disabling it")
+    @ConfigInfo(name = "enabled", comments = "决定是否启用用户名检查。\n" +
+            " 若玩家使用中文用户名可以禁用，但请注意禁用会带来安全影响")
     public static boolean enabled = true;
 }

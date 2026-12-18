@@ -6,6 +6,7 @@ import fun.bm.mili.lmili.utils.OptimizedLinearRegionFileFlusher;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -32,21 +33,42 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
     private final LongAdder totalSyncNanos = new LongAdder();
     private final LongAdder totalBytesWritten = new LongAdder();
     private final LongAdder activeSyncs = new LongAdder();   // 进 add / 出 subtract
+    // Mili start - fix: 已提交进 Executor 但仍在等待队列、尚未开跑的 sync 数。
+    // 此前 queueDepth = activeSyncs + pending，漏掉了这一段，导致排水判断可能过早认定排空。
+    private final LongAdder queuedSyncs = new LongAdder();
+    // Mili end
     private final LongAdder deferredSyncs = new LongAdder();
     private final LongAdder cycleCount = new LongAdder();
     // p99：环形直方图（2048 槽，纳秒对数分桶），采样读
     private final P99Histogram latencyHistogram = new P99Histogram();
 
-    // ---- 优先级映射（regionId → FlushPriority）----
+    // ---- 优先级映射 ----
+    // Mili start - fix: 键空间分离 —— 文件稳定键、regionId、优先级各自独立索引，
+    // 不再让同一张 Map 的 value 在「regionId」与「stableFileKey」之间被覆盖。
+    /** 文件稳定键 → 该文件的显式 flush 优先级（缺省视为未指定）。 */
     private final ConcurrentHashMap<Long, FlushPriority> priorities = new ConcurrentHashMap<>();
+    /** regionId → 区域级 flush 优先级（策略层下发的键）。 */
+    private final ConcurrentHashMap<Long, FlushPriority> regionPriorities = new ConcurrentHashMap<>();
+    /** regionId → 属于该区域的受管文件集合。 */
+    private final ConcurrentHashMap<Long, Set<OptimizedLinearRegionFile>> regionFiles = new ConcurrentHashMap<>();
+    // Mili end
 
     /**
-     * P1-1 / C3：region 销毁时清理 priorities + fileRegions 中对应条目。
+     * P1-1 / C3：region 销毁时清理该 region 的优先级、文件映射与待处理集合。
      */
     public void onRegionDestroyed(long regionId) {
-        this.priorities.remove(regionId);
-        // 反向索引清理：移除所有映射到该 regionId 的 file entries
-        this.fileRegions.entrySet().removeIf(e -> e.getValue() != null && e.getValue() == regionId);
+        this.regionPriorities.remove(regionId);
+        final Set<OptimizedLinearRegionFile> files = this.regionFiles.remove(regionId);
+        if (files != null) {
+            for (final OptimizedLinearRegionFile file : files) {
+                final Long key = this.fileKeys.remove(file);
+                this.fileRegions.remove(file);
+                if (key != null) {
+                    this.priorities.remove(key);
+                    this.pending.remove(key);
+                }
+            }
+        }
     }
 
     // ================= 文件注册钩子（FlusherObserver） =================
@@ -69,9 +91,17 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
             return;
         }
         final long key = stableFileKey(file);
-        this.fileRegions.put(file, key);
+        this.fileKeys.put(file, key);
         // 新文件默认按 NORMAL 优先级进入；后续可由 IOController.setFlushPriority 覆盖
         this.priorities.putIfAbsent(key, FlushPriority.NORMAL);
+        // 若该文件已在 registerFile 中登记过 regionId，则立即应用区域级优先级
+        final Long regionId = this.fileRegions.get(file);
+        if (regionId != null) {
+            final FlushPriority rp = this.regionPriorities.get(regionId);
+            if (rp != null && rp != FlushPriority.NORMAL) {
+                this.priorities.put(key, rp);
+            }
+        }
     }
 
     /**
@@ -82,7 +112,17 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
         if (file == null) {
             return;
         }
-        final Long key = this.fileRegions.remove(file);
+        final Long key = this.fileKeys.remove(file);
+        final Long regionId = this.fileRegions.remove(file);
+        if (regionId != null) {
+            final Set<OptimizedLinearRegionFile> files = this.regionFiles.get(regionId);
+            if (files != null) {
+                files.remove(file);
+                if (files.isEmpty()) {
+                    this.regionFiles.remove(regionId, files);
+                }
+            }
+        }
         if (key != null) {
             this.priorities.remove(key);
             this.pending.remove(key);
@@ -103,8 +143,12 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
         }
     }
 
-    // ---- 文件 ↔ regionId 映射（观察者回调只有 file 句柄）----
+    // ---- 文件映射（Mili start - fix：file→stableKey 与 file→regionId 分离）----
+    /** 文件 → 稳定键（OLinear 内部粒度；派发/延期/完成回调查这个）。 */
+    private final ConcurrentHashMap<OptimizedLinearRegionFile, Long> fileKeys = new ConcurrentHashMap<>();
+    /** 文件 → Folia region id（策略层粒度；由 registerFile 建立）。 */
     private final ConcurrentHashMap<OptimizedLinearRegionFile, Long> fileRegions = new ConcurrentHashMap<>();
+    // Mili end
 
     // ---- 待同步区（排队中/延后中的 region 集合）----
     private final ConcurrentHashMap.KeySetView<Long, Boolean> pending = ConcurrentHashMap.newKeySet();
@@ -114,6 +158,11 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
 
     // ---- 压力标记（由 IOController 经受控通道写入）----
     private volatile boolean ioPressure = false;
+
+    // Mili start - fix: 策略层 oLinearEnabled 的真实接线开关。
+    // false 时派发不再受 IO 压力延期（反馈环停用），避免「快照变了但执行器没变」。
+    private volatile boolean adaptiveEnabled = true;
+    // Mili end
     private volatile GlobalFlushPolicy globalPolicy = GlobalFlushPolicy.DEFAULTS;
 
     // ---- 窗口统计（bytesPerSecond）----
@@ -158,10 +207,10 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
      */
     @Override
     public boolean onDispatch(OptimizedLinearRegionFile file) {
-        if (!ioPressure) {
+        if (!adaptiveEnabled || !ioPressure) {
             return true;
         }
-        final Long key = fileRegions.get(file);
+        final Long key = fileKeys.get(file);
         if (key == null) {
             return true; // 未注册文件：fail-open，不干预
         }
@@ -185,28 +234,65 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
      * </ul>
      */
     private FlushPriority effectivePriority(final OptimizedLinearRegionFile file, final long key) {
+        // 1) 文件级显式优先级（registerFile / setPriority 传播）
         final FlushPriority explicit = this.priorities.get(key);
+        // 2) 区域级优先级（策略层按 regionId 下发）—— 仅当文件级为「未指定 NORMAL」时生效
+        FlushPriority candidate = (explicit != null && explicit != FlushPriority.NORMAL)
+                ? explicit : null;
+        if (candidate == null) {
+            final Long regionId = this.fileRegions.get(file);
+            if (regionId != null) {
+                final FlushPriority rp = this.regionPriorities.get(regionId);
+                if (rp != null && rp != FlushPriority.NORMAL) {
+                    candidate = rp;
+                }
+            }
+        }
+        try {
+            // Mili start - perf/testability: 判定抽为纯函数（行为不变），便于边界单测
+            return derivePriorityByAge(file.getLastSynced(), file.getLastWritten(),
+                    System.nanoTime(), candidate);
+            // Mili end
+        } catch (Throwable t) {
+            return candidate != null ? candidate : FlushPriority.NORMAL;
+        }
+    }
+
+    /** 脏龄阈值：≥60s 视为陈旧（HIGH），≥15s 视为 NORMAL，更近则为 LOW。 */
+    static final long AGE_HIGH_MS = 60_000L;
+    static final long AGE_NORMAL_MS = 15_000L;
+
+    /**
+     * 按脏龄推导 flush 优先级（Mili start - perf/testability）。
+     *
+     * <p>显式优先级（非 NORMAL）优先；否则：</p>
+     * <ul>
+     *   <li>无脏数据（{@code lastWritten <= lastSynced}）→ HIGH（无需延期）；</li>
+     *   <li>距上次同步 ≥ 60s → HIGH；</li>
+     *   <li>≥ 15s → NORMAL；</li>
+     *   <li>更近 → LOW（刚写过，IO 紧张时可延后）。</li>
+     * </ul>
+     *
+     * <p>抽为纯函数后运行期行为完全不变。</p>
+     */
+    static FlushPriority derivePriorityByAge(final long lastSynced,
+                                             final long lastWritten,
+                                             final long nowNanos,
+                                             final FlushPriority explicit) {
         if (explicit != null && explicit != FlushPriority.NORMAL) {
             return explicit;
         }
-        try {
-            final long lastSynced = file.getLastSynced();
-            final long lastWritten = file.getLastWritten();
-            // 尚未发生过写入 ⇒ 无脏数据，无需延期
-            if (lastWritten <= lastSynced) {
-                return FlushPriority.HIGH;
-            }
-            final long ageMillis = (System.nanoTime() - lastSynced) / 1_000_000L;
-            if (ageMillis >= 60_000L) {
-                return FlushPriority.HIGH;
-            }
-            if (ageMillis >= 15_000L) {
-                return FlushPriority.NORMAL;
-            }
-            return FlushPriority.LOW;
-        } catch (Throwable t) {
-            return explicit != null ? explicit : FlushPriority.NORMAL;
+        if (lastWritten <= lastSynced) {
+            return FlushPriority.HIGH;
         }
+        final long ageMillis = (nowNanos - lastSynced) / 1_000_000L;
+        if (ageMillis >= AGE_HIGH_MS) {
+            return FlushPriority.HIGH;
+        }
+        if (ageMillis >= AGE_NORMAL_MS) {
+            return FlushPriority.NORMAL;
+        }
+        return FlushPriority.LOW;
     }
 
     /** sync 完成回调（成功/失败都调用；IO worker 线程） */
@@ -219,7 +305,7 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
         }
         activeSyncs.decrement();
         latencyHistogram.record(nanos);
-        final Long key = fileRegions.get(file);
+        final Long key = fileKeys.get(file);
         if (key != null) {
             pending.remove(key);
         }
@@ -228,8 +314,17 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
         }
     }
 
+    /** 入队记账（flusher 成功把 sync 提交进 Executor 后调用；计入 queuedSyncs） */
+    @Override
+    public void onSyncQueued() {
+        queuedSyncs.increment();
+    }
+
     /** 派发记账入口（flusher 侧在 onDispatch=true 后调用本桥以跟踪 activeSyncs） */
+    @Override
     public void onSyncDispatched() {
+        // 任务已开跑：从「等待队列」转入「执行中」
+        queuedSyncs.decrement();
         activeSyncs.increment();
     }
 
@@ -239,7 +334,9 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
     @Override
     public IOState sample() {
         final long now = System.nanoTime();
-        final long queueDepth = activeSyncs.sum() + pending.size();
+        // Mili start - fix: 队列深度 = Executor 等待队列（queuedSyncs）+ 执行中（activeSyncs）+ IO 压力延后（pending）
+        final long queueDepth = queuedSyncs.sum() + activeSyncs.sum() + pending.size();
+        // Mili end
         final long p99 = latencyHistogram.p99();
         final IoSaturationLevel level = computeLevel(queueDepth, p99);
 
@@ -306,16 +403,33 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
         if (p == null) {
             return;
         }
-        priorities.put(regionId, p);
+        // Mili start - fix: regionId 与文件稳定键分离 —— 区域级优先级单独存，
+        // 并立即传播到该区域当前所有受管文件（否则策略层下发的优先级永远命中不到派发路径）。
+        regionPriorities.put(regionId, p);
+        final Set<OptimizedLinearRegionFile> files = regionFiles.get(regionId);
+        if (files != null) {
+            for (final OptimizedLinearRegionFile file : files) {
+                final Long key = fileKeys.get(file);
+                if (key != null) {
+                    priorities.put(key, p);
+                }
+            }
+        }
+        // Mili end
     }
 
     public FlushPriority priorityOf(long regionId) {
+        // 区域级优先；兼容旧调用方直接以文件稳定键查询的场景
+        final FlushPriority rp = regionPriorities.get(regionId);
+        if (rp != null) {
+            return rp;
+        }
         return priorities.getOrDefault(regionId, FlushPriority.NORMAL);
     }
 
     /** 是否应延期该 region 的 flush（IO_PRESSURE 且（映射后）优先级 ≤ LOW 时 true） */
     public boolean shouldDefer(long regionId) {
-        if (!ioPressure) {
+        if (!adaptiveEnabled || !ioPressure) {
             return false;
         }
         return globalPolicy.shouldDefer(priorityOf(regionId), true);
@@ -324,6 +438,15 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
     /** 压力标记（由 IOController.setIoPressureMode 经受控通道写入） */
     public void setIoPressure(boolean pressure) {
         this.ioPressure = pressure;
+    }
+
+    /** OLinear 自适应反馈开关（策略层 oLinearEnabled 下发生效） */
+    public void setAdaptiveEnabled(boolean enabled) {
+        this.adaptiveEnabled = enabled;
+    }
+
+    public boolean isAdaptiveEnabled() {
+        return adaptiveEnabled;
     }
 
     public boolean isIoPressure() {
@@ -346,8 +469,18 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
         if (file == null) {
             return;
         }
+        // Mili start - fix: file→regionId 与 file→stableFileKey 分离建立，互不覆盖
+        final long key = stableFileKey(file);
         fileRegions.put(file, regionId);
-        priorities.putIfAbsent(regionId, initialPriority != null ? initialPriority : FlushPriority.NORMAL);
+        fileKeys.put(file, key);
+        regionFiles.computeIfAbsent(regionId, k -> ConcurrentHashMap.newKeySet()).add(file);
+        FlushPriority effective = initialPriority != null ? initialPriority : FlushPriority.NORMAL;
+        final FlushPriority rp = regionPriorities.get(regionId);
+        if (rp != null && rp != FlushPriority.NORMAL) {
+            effective = rp;
+        }
+        priorities.put(key, effective);
+        // Mili end
         final OptimizedLinearRegionFileFlusher f = flusher;
         if (f != null) {
             f.addFile(file);
@@ -358,11 +491,7 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
         if (file == null) {
             return;
         }
-        final Long regionId = fileRegions.remove(file);
-        if (regionId != null) {
-            priorities.remove(regionId);
-            pending.remove(regionId);
-        }
+        onFileRemoved(file);
         final OptimizedLinearRegionFileFlusher f = flusher;
         if (f != null) {
             f.removeFile(file);
@@ -372,9 +501,14 @@ public final class OLinearFlusherBridge implements IOStateProbe, FlusherObserver
     /** 进入关闭：清空延期，全部标记紧急（由 IOController.drainForShutdown 驱动；幂等） */
     public void markAllCritical() {
         pending.clear();
-        for (Long regionId : priorities.keySet()) {
-            priorities.put(regionId, FlushPriority.CRITICAL);
+        // Mili start - fix: 两张优先级表都要提升，不能只遍历文件级
+        for (Long key : priorities.keySet()) {
+            priorities.put(key, FlushPriority.CRITICAL);
         }
+        for (Long regionId : regionPriorities.keySet()) {
+            regionPriorities.put(regionId, FlushPriority.CRITICAL);
+        }
+        // Mili end
         this.ioPressure = false; // 关闭期间不再延期
     }
 

@@ -60,7 +60,8 @@ public final class AsyncCatcherManager {
      */
     public static boolean shouldBypassAsyncCatcher() {
         // 用户配置启用 OR 运行时 virtual dispatch 进行中
-        return fun.bm.mili.config.modules.experiment.DisableAsyncCatcherConfig.enabled
+        // 原 experiment.disable_async_catchers 配置已移除，用户开关恒为默认值 false
+        return false
                 || runtimeOverrideActive;
     }
 

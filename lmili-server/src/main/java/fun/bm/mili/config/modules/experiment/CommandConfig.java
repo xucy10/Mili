@@ -1,58 +1,44 @@
 package fun.bm.mili.config.modules.experiment;
 
-import fun.bm.mili.lmili.config.IConfigModule;
-import fun.bm.mili.lmili.config.flags.ConfigClassInfo;
-import fun.bm.mili.lmili.config.flags.ConfigInfo;
-import fun.bm.mili.lmili.config.flags.HotReloadUnsupported;
-import fun.bm.mili.lmili.config.flags.TransformedConfig;
-import fun.bm.mili.lmili.enums.EnumConfigCategory;
+/**
+ * 命令实验开关的常量持有类。
+ *
+ * <p>{@code experiment.command} 配置块已在 26.2 配置清理中移除：这些开关默认关闭，
+ * 且被 NMS 补丁（{@code Commands} / {@code BaseCommandBlock}）以静态字段形式直接引用，
+ * 无法随配置模块一并删除，故保留等价常量以维持编译与既有行为。</p>
+ */
+public final class CommandConfig {
 
-@ConfigClassInfo(category = EnumConfigCategory.EXPERIMENT, name = "command")
-public class CommandConfig implements IConfigModule {
-    // === 命令启用开关 ===
+    /** 是否注册 data 命令。 */
+    public static final boolean data = false;
 
-    @TransformedConfig(name = "enable", directory = {"experiment", "force_the_data_command_to_be_enabled"})
-    @ConfigInfo(name = "enable_data_command")
-    @HotReloadUnsupported
-    public static boolean data = false;
+    /** 是否允许命令方块执行命令。 */
+    public static final boolean commandBlock = false;
 
-    @TransformedConfig(name = "enabled", directory = {"experiment", "force_enable_command_block_command_execution"})
-    @ConfigInfo(name = "enable_command_block", comments = """
-            Force to enable command blocks.
-            ATTENTION: WOULD CAUSE SERVER CRASHING AS SOME THREAING ISSUE!!!
-            DO NOT ENABLE UNLESS YOU KNOW WHAT YOU ARE DOING!!!
-            """)
-    public static boolean commandBlock = false;
+    /** 是否注册 waypoint 命令与定位栏。 */
+    public static final boolean waypointsAndWaypointCommand = false;
 
-    @ConfigInfo(name = "tick_command_enabled", comments = """
-            允许使用 tick 命令""")
+    // Mili start - 以下开关在 LMili 的配置清理中随 experiment.command 块一并移除，
+    // 但 Mili 侧的 Carpet 兼容层（CarpetCompatSync）与 save-all 流程仍按静态字段读写，
+    // 故保留等价的可变静态字段以维持既有行为，不重新引入配置注解体系。
+    /** 允许使用 tick 命令（由 Carpet 兼容层同步）。 */
     public static boolean tick = false;
 
-    @ConfigInfo(name = "function_command_enabled", comments = """
-            允许使用 function 命令""")
+    /** 允许使用 function 命令。 */
     public static boolean function = false;
 
-    @TransformedConfig(name = "enable-waypoint", directory = {"experiment", "waypoint bar"})
-    @TransformedConfig(name = "enable-waypoint", directory = {"experiment", "waypoint_bar"})
-    @ConfigInfo(name = "waypoint_command_enabled", comments = """
-            允许使用 waypoint 命令和定位栏。
-            WARN: Still under testing""")
-    @HotReloadUnsupported
-    public static boolean waypointsAndWaypointCommand = false;
-
-    @ConfigInfo(name = "scoreboard_command_enabled", comments = """
-            允许使用 scoreboard 命令""")
+    /** 允许使用 scoreboard 命令。 */
     public static boolean scoreboard = false;
 
-    @ConfigInfo(name = "enabled", directory = {"save_all_command"}, comments = """
-            允许使用 save-all 命令""")
+    /** 允许使用 save-all 命令。 */
     public static boolean saveAll = false;
 
-    @ConfigInfo(name = "log_all_process", directory = {"save_all_command"}, comments = """
-            将 save-all 命令的所有过程记录到控制台""")
+    /** 将 save-all 命令的所有过程记录到控制台。 */
     public static boolean logAllProcess = false;
 
-    @ConfigInfo(name = "save_all_command_timeout", directory = {"save_all_command"}, comments = """
-            区块保存超时报告前的最大秒数。""")
+    /** 区块保存超时报告前的最大秒数。 */
     public static long saveAllTimeout = 30;
+    // Mili end
+
+    private CommandConfig() {}
 }

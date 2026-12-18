@@ -116,7 +116,8 @@ public final class SchedulerLifecycle {
      * <ul>
      *   <li>是 RUNNING：返回 true，调用者进入实际调度路径
      *       （之后必须调用 {@link #releaseSubmitSlot()} 释放门锁）</li>
-     *   <li>非 RUNNING：返回 false，调用者必须取消任务，不能继续提交</li>
+     *   <li>非 RUNNING：返回 false，<b>本方法已自行释放门锁</b>，
+     *       调用者直接取消任务即可，不能再调用 {@link #releaseSubmitSlot()}</li>
      * </ul>
      *
      * <p>这把锁同时被 {@link #beginShutdown()} 与 {@link #halt()} 持有 —— 因此
@@ -124,12 +125,13 @@ public final class SchedulerLifecycle {
      */
     public boolean acquireSubmitSlot() {
         submitGate.lock();
-        try {
-            return phase.get() == Phase.RUNNING;
-        } catch (Throwable t) {
-            submitGate.unlock();
-            throw t;
+        if (phase.get() == Phase.RUNNING) {
+            // 调用方持有 gate，必须配对 releaseSubmitSlot()
+            return true;
         }
+        // 拒绝提交时必须归还 gate，否则一次拒绝会永久占住锁、阻塞后续所有提交
+        submitGate.unlock();
+        return false;
     }
 
     /**

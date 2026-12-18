@@ -28,6 +28,11 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
     private static final Logger logger = LogUtils.getLogger();
 
     private final Set<OptimizedLinearRegionFile> inManagement = new ObjectArraySet<>();
+    // Mili start - perf: checker 每 20ms 轮询一次，原来每轮都 synchronized + toArray(new …)
+    // （100Hz 分配）。改为「写少读多」：注册/注销时重建快照，checker 无锁直读 volatile 数组。
+    /** 受管文件快照（仅在 synchronized(this) 内重建，checker 只读）。 */
+    private volatile OptimizedLinearRegionFile[] managementSnapshot = new OptimizedLinearRegionFile[0];
+    // Mili end
     private final ScheduledFuture<?> flusherChecker;
     private final ExecutorService ioWorkerPool;
     // Mili start - fix: Store scheduler executor as field for proper shutdown
@@ -37,6 +42,10 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
     // Mili - forces a master-file sync after this many milliseconds even when a region is written
     // to continuously, bounding the amount of data a power failure can lose.
     private final long maxSyncAgeMs;
+    // Mili start - perf: master 同步是整文件重写，脏数据越少、写放大越严重。
+    // 累积到该字节数之前不因「空闲超时」触发同步（最大同步年龄仍会强制落盘）。0 = 关闭。
+    private final long minDirtyBytesBeforeSync;
+    // Mili end
 
     // Mili start - fix: idempotent shutdown guard. shutdown() may be invoked both from the server
     // stop path (MinecraftServer.stopPart2) and from the JVM shutdown hook; the second call must be
@@ -62,6 +71,19 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
      */
     public OptimizedLinearRegionFileFlusher(int nIoThreads, long checkIntervalMs, long flushOfWriteTimeoutMs, long maxSyncAgeMs,
                                             @Nullable FlusherObserver observer) {
+        this(nIoThreads, checkIntervalMs, flushOfWriteTimeoutMs, maxSyncAgeMs, observer, 0L);
+    }
+
+    /**
+     * 6 参构造器：在 5 参基础上追加「最小脏字节阈值」，用于削解 master 整文件重写的写放大。
+     *
+     * <p>作为构造链的终点的唯一实现体（final 字段只能在此赋值）。</p>
+     *
+     * @param minDirtyBytesBeforeSync 同步前要求的最小未落盘字节数；{@code <=0} 表示不启用
+     */
+    public OptimizedLinearRegionFileFlusher(int nIoThreads, long checkIntervalMs, long flushOfWriteTimeoutMs,
+                                            long maxSyncAgeMs, @Nullable FlusherObserver observer,
+                                            long minDirtyBytesBeforeSync) {
         Validate.isTrue(nIoThreads > 0, "Number of I/O threads must > 0!");
         Validate.isTrue(checkIntervalMs > 0, "Check interval must > 0");
         Validate.isTrue(flushOfWriteTimeoutMs > 0, "Flush of write timeout must > 0");
@@ -88,6 +110,9 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
         // Mili end
         this.flushOfWriteTimeoutMs = flushOfWriteTimeoutMs;
         this.maxSyncAgeMs = maxSyncAgeMs;
+        // Mili start - perf: 见字段注释（削减 master 整文件重写的写放大）
+        this.minDirtyBytesBeforeSync = Math.max(0L, minDirtyBytesBeforeSync);
+        // Mili end
         this.observer = observer;
     }
 
@@ -119,8 +144,16 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
         final int capped = Math.max(1, Math.min(256, n));
         if (this.ioWorkerPool instanceof ThreadPoolExecutor tpe) {
             if (tpe.getMaximumPoolSize() != capped) {
-                tpe.setCorePoolSize(capped);
-                tpe.setMaximumPoolSize(capped);
+                // ThreadPoolExecutor 要求 corePoolSize <= maximumPoolSize：
+                // 扩容必须先抬 maximum 再抬 core，缩容必须先降 core 再降 maximum，
+                // 否则 setCorePoolSize 会因超过当前 max 抛 IllegalArgumentException 使 resize 失败。
+                if (capped > tpe.getMaximumPoolSize()) {
+                    tpe.setMaximumPoolSize(capped);
+                    tpe.setCorePoolSize(capped);
+                } else {
+                    tpe.setCorePoolSize(capped);
+                    tpe.setMaximumPoolSize(capped);
+                }
                 logger.debug("OptimizedLinearRegionFile I/O pool resized to {} workers", capped);
             }
         }
@@ -138,6 +171,51 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
     public int getIoThreadCount() {
         return ioPoolSize();
     }
+
+    /**
+     * 是否应触发一次主文件同步（Mili start - perf/testability）。
+     *
+     * <p>两条触发条件任一满足即同步：</p>
+     * <ul>
+     *   <li><b>空闲超时</b>：距上次写入已至少 {@code flushOfWriteTimeoutMillis}；</li>
+     *   <li><b>最大同步年龄</b>：距上次同步已至少 {@code maxSyncAgeMillis</li>
+     *       —— 连续写入场景下仍定期落盘，限制断电时的数据丢失窗口。</li>
+     * </ul>
+     *
+     * <p>抽为纯函数后运行期行为完全不变，但边界（相等/小于/大于）可被单测精确覆盖。</p>
+     */
+    static boolean shouldSyncNow(final long idleAfterWriteMillis,
+                                 final long sinceLastSyncMillis,
+                                 final long flushOfWriteTimeoutMillis,
+                                 final long maxSyncAgeMillis) {
+        return idleAfterWriteMillis >= flushOfWriteTimeoutMillis
+                || sinceLastSyncMillis >= maxSyncAgeMillis;
+    }
+
+    /**
+     * Mili start - perf: 在 {@link #shouldSyncNow} 之上叠加「最小脏字节」闸门，削减 master 整文件重写的写放大。
+     *
+     * <p>master 同步无论脏数据多少都会重写整个文件，因此小批量高频写入（例如只改了几个方块）
+     * 会反复搬移全量数据。这里让「空闲超时」触发在累积到 {@code minDirtyBytesBeforeSync} 之前延后，
+     * 但两条硬边界不变：①达到最大同步年龄（{@code maxSyncAgeMillis}）仍强制落盘，保证掉电丢失上限；
+     * ②从未因阈值而真正丢数据 —— swap 文件始终保留全部已写 sector。</p>
+     */
+    static boolean shouldSyncWithMinDirty(final long idleAfterWriteMillis,
+                                          final long sinceLastSyncMillis,
+                                          final long flushOfWriteTimeoutMillis,
+                                          final long maxSyncAgeMillis,
+                                          final long dirtyBytes,
+                                          final long minDirtyBytesBeforeSync) {
+        // 最大同步年龄是 durability 硬边界，优先于任何节流
+        if (sinceLastSyncMillis >= maxSyncAgeMillis) {
+            return true;
+        }
+        if (minDirtyBytesBeforeSync > 0L && dirtyBytes < minDirtyBytesBeforeSync) {
+            return false;
+        }
+        return shouldSyncNow(idleAfterWriteMillis, sinceLastSyncMillis, flushOfWriteTimeoutMillis, maxSyncAgeMillis);
+    }
+    // Mili end
 
     public void shutdown() {
         // Mili start - fix: idempotent + bounded await.
@@ -172,11 +250,9 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
     @Override
     public void run() {
         final long currentNanos = System.nanoTime();
-        final OptimizedLinearRegionFile[] copied;
-
-        synchronized (this) {
-            copied = this.inManagement.toArray(new OptimizedLinearRegionFile[0]);
-        }
+        // Mili start - perf: 无锁读取快照，避免每轮 checker 的 synchronized + 数组分配
+        final OptimizedLinearRegionFile[] copied = this.managementSnapshot;
+        // Mili end
 
         final List<OptimizedLinearRegionFile> toRemove = new ObjectArrayList<>();
         for (OptimizedLinearRegionFile file : copied) {
@@ -226,8 +302,15 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
             // even under continuous writes).
             final long timeSinceSync = (currentNanos - lastSyncedNanos) / 1_000_000;
 
-            // if deadline(timeout) reached
-            if (timeElapsed >= this.flushOfWriteTimeoutMs || timeSinceSync >= this.maxSyncAgeMs) {
+            // Mili start - perf: 未落盘字节数（与 observer 统计同源：lastWritten - lastSynced，均为原子读）
+            final long dirtyBytesApprox = Math.max(0L, file.getLastWritten() - file.getLastSynced());
+            // Mili end
+
+            // Mili start - perf/testability: 判定抽为纯函数，运行期行为不变，
+            // 便于对"空闲超时"与"最大同步年龄"两条边界建立单测基线。
+            if (shouldSyncWithMinDirty(timeElapsed, timeSinceSync,
+                    this.flushOfWriteTimeoutMs, this.maxSyncAgeMs,
+                    dirtyBytesApprox, this.minDirtyBytesBeforeSync)) {
                 // Mili start - AdaptiveRuntime §5.4 (D-08)：派发前观察者闸门。
                 // onDispatch 返回 false = 本周期跳过派发（延后）；flusher 负责 clearBeingSynced，
                 // 保证下个 checker 周期可重估（数据不丢失）。observer 异常 fail-open（放行）。
@@ -278,6 +361,16 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
                             }
                         }
                     });
+                    // Mili start - fix: 计入「已入队未开跑」的 sync，避免队列深度漏统计 Executor 等待队列。
+                    // 注意：taskObs 是 lambda 内部变量，这里用外层捕获的 obs（同样满足 observer 异常隔离）。
+                    if (obs != null) {
+                        try {
+                            obs.onSyncQueued();
+                        } catch (Throwable t) {
+                            logger.warn("FlusherObserver.onSyncQueued failed (ignored)", t);
+                        }
+                    }
+                    // Mili end
                 } catch (RejectedExecutionException rejected) {
                     // Mili - shutdown is draining the checker before the worker pool; this can only
                     // happen if the pool was independently shut down. Release the claim so the file
@@ -299,10 +392,13 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
         }
         // Mili end
 
-        synchronized (this) {
-            // clean closed files
-            for (OptimizedLinearRegionFile file : toRemove) {
-                this.inManagement.remove(file);
+        if (!toRemove.isEmpty()) {
+            synchronized (this) {
+                // clean closed files
+                for (OptimizedLinearRegionFile file : toRemove) {
+                    this.inManagement.remove(file);
+                }
+                this.managementSnapshot = this.inManagement.toArray(new OptimizedLinearRegionFile[0]);
             }
         }
 
@@ -320,7 +416,9 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
 
     public void removeFile(OptimizedLinearRegionFile fileToRemove) {
         synchronized (this) {
-            this.inManagement.remove(fileToRemove);
+            if (this.inManagement.remove(fileToRemove)) {
+                this.managementSnapshot = this.inManagement.toArray(new OptimizedLinearRegionFile[0]);
+            }
         }
         // Mili start - fix: keep the OLinear bridge in sync with the managed file set.
         // Previously files were only added to the flusher's local set, so the bridge's
@@ -339,7 +437,9 @@ public class OptimizedLinearRegionFileFlusher implements Runnable {
 
     public void addFile(OptimizedLinearRegionFile fileToAdd) {
         synchronized (this) {
-            this.inManagement.add(fileToAdd);
+            if (this.inManagement.add(fileToAdd)) {
+                this.managementSnapshot = this.inManagement.toArray(new OptimizedLinearRegionFile[0]);
+            }
         }
         // Mili start - fix: register the file with the OLinear bridge as well, so the
         // bridge can map it to a region and apply IO_PRESSURE deferral priorities.

@@ -2,6 +2,7 @@ package fun.bm.mili.lmili.thread.regiontick;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
@@ -26,6 +27,14 @@ public final class EntityTickMetrics {
     private final LongAdder totalTickNanos = new LongAdder();
     private final LongAdder ticksCompleted = new LongAdder();
     private final LongAdder budgetExceededTicks = new LongAdder();
+
+    // Mili: 滚动预算（Layer 0）指标 —— 削峰调度是否生效、代价多大
+    /** 因软预算顺延到后续 tick 的实体次数（累计）。 */
+    private final LongAdder deferredEntities = new LongAdder();
+    /** 触发轮转的 region tick 次数（累计）。 */
+    private final LongAdder rolloutTicks = new LongAdder();
+    /** 快照见到过的最大 ticking 实体数（用于评估门槛是否需要调整）。 */
+    private final AtomicLong maxTickingEntities = new AtomicLong(0L);
 
     private volatile long lastTickElapsedNanos = 0L;
     private volatile long lastTickTimestampMs = 0L;
@@ -53,6 +62,28 @@ public final class EntityTickMetrics {
         removed.increment();
     }
 
+    /**\n     * 记录本轮因滚动预算未 tick、顺延到后续 tick 的实体数。
+     */
+    public void recordDeferred(final int count) {
+        if (count > 0) {
+            deferredEntities.add(count);
+        }
+    }
+
+    /**
+     * 记录一次「因软预算暂停本 tick 剩余实体」的事件。
+     */
+    public void recordRolloutTick() {
+        rolloutTicks.increment();
+    }
+
+    /**
+     * 更新快照峰值（每 region 每次进入滚动路径时调用）。
+     */
+    public void recordSnapshotSize(final int size) {
+        maxTickingEntities.accumulateAndGet(size, Math::max);
+    }
+
     public void recordTickCompletion(final boolean budgetExceeded) {
         ticksCompleted.increment();
         if (budgetExceeded) {
@@ -75,6 +106,9 @@ public final class EntityTickMetrics {
         map.put("removed", removed.sum());
         map.put("ticks_completed", ticksCompleted.sum());
         map.put("budget_exceeded_ticks", budgetExceededTicks.sum());
+        map.put("deferred_entities", deferredEntities.sum());
+        map.put("rollout_ticks", rolloutTicks.sum());
+        map.put("max_ticking_entities", maxTickingEntities.get());
         map.put("avg_entity_tick_nanos", avgNanos);
         map.put("last_tick_elapsed_ms", lastTickElapsedNanos / 1_000_000L);
         map.put("last_tick_timestamp_ms", lastTickTimestampMs);

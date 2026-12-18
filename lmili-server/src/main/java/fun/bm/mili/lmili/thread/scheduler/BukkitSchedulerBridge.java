@@ -3,14 +3,20 @@ package fun.bm.mili.lmili.thread.scheduler;
 import com.mojang.logging.LogUtils;
 import fun.bm.mili.lmili.api.LMili;
 import fun.bm.mili.lmili.api.identity.PluginId;
+import fun.bm.mili.lmili.api.identity.PluginIdentityManager;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import fun.bm.mili.lmili.thread.scheduler.api.TaskHandle;
+import fun.bm.mili.lmili.thread.scheduler.security.SchedulerGuard;
 import io.papermc.paper.threadedregions.RegionizedServer;
+import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.scheduler.CraftTask;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,6 +59,18 @@ public final class BukkitSchedulerBridge {
     /** 遗留任务的追踪 id -> 取消动作。 */
     private static final ConcurrentHashMap<Integer, CancelAction> CANCEL_ACTIONS = new ConcurrentHashMap<>();
 
+    /**
+     * 桥未就绪窗口内的异步任务兜底执行器。
+     *
+     * <p>Mili start - fix: 统一调度器就绪前（STARTUP 插件的 onEnable）没有 worker
+     * 可用。此时把异步任务排进全局 tick 队列是危险的——Server 线程可能正阻塞在启动
+     * future 上（{@code enablePlugins}），排队会直接卡住启动；若调用方再对提交结果
+     * {@code future.join()} 便是双重死锁。这里改用一个小的共享 daemon 池立即开跑，
+     * 既保住异步语义又不依赖 Server 线程。仅在极早期窗口使用，池本身懒创建线程。</p>
+     */
+    private static final ExecutorService PRE_READY_ASYNC_POOL =
+            ManagedExecutors.pool("bukkit-preready-async", 2);
+
     private BukkitSchedulerBridge() {
     }
 
@@ -86,11 +104,10 @@ public final class BukkitSchedulerBridge {
         final int id = task.getTaskId();
         final PluginId owner = ownerOf(task.getOwner());
 
-        // Mili start - fix: 桥接尚未就绪（极早期启动阶段）时不能静默丢任务：
-        // 统一退化为"下一全局 tick 执行一次"，保证语义下限（至少会跑、且不在插件线程乱触碰世界）。
+        // Mili start - fix: 桥接尚未就绪（极早期启动阶段）时不能静默丢任务。
+        // 异步任务走专用兜底池（绝不排到全局 tick 队列：Server 线程可能正阻塞在启动
+        // future 上，排队即卡死）；同步任务的唯一正确串行点仍是全局 tick 线程，保持原降级。
         if (!PluginSchedulerBridge.isReady()) {
-            LOGGER.warn("[BukkitSchedulerBridge] scheduler not initialised yet, "
-                    + "deferring task #{} for {} to the global tick thread", id, owner.value());
             final Runnable fallback = () -> {
                 CANCEL_ACTIONS.remove(id);
                 scheduler.miliUnregisterRunner(id);
@@ -101,6 +118,36 @@ public final class BukkitSchedulerBridge {
                 @Override public @NotNull PluginId owner() { return owner; }
             };
             CANCEL_ACTIONS.put(id, fallbackCancel);
+
+            if (!task.isSync()) {
+                LOGGER.warn("[BukkitSchedulerBridge] scheduler not initialised yet, "
+                        + "running async task #{} for {} on the pre-ready fallback pool", id, owner.value());
+                PRE_READY_ASYNC_POOL.execute(() -> {
+                    // Mili start - fix: 预启用兜底池此前完全不过守卫（无计数、无上限），
+                    // 是「污染统一任务管理器」的隐蔽入口。现与正常路径同一套准入规则。
+                    final SchedulerGuard.Admission admission =
+                            SchedulerGuard.getInstance().admit(owner, SchedulerGuard.Source.BUKKIT_BRIDGE);
+                    if (!admission.allowed()) {
+                        LOGGER.warn("[BukkitSchedulerBridge] pre-ready async task #{} for {} denied: {}",
+                                id, owner.value(), admission.reason());
+                        return;
+                    }
+                    // Mili end
+                    try {
+                        fallback.run();
+                    } catch (final Throwable t) {
+                        LOGGER.warn("[BukkitSchedulerBridge] pre-ready async task #{} failed: {}", id, t.toString());
+                    } finally {
+                        // Mili start - fix: 配对释放守卫名额
+                        PluginSchedulerBridge.releaseReservation(owner, admission.reservation());
+                        // Mili end
+                    }
+                });
+                return;
+            }
+
+            LOGGER.warn("[BukkitSchedulerBridge] scheduler not initialised yet, "
+                    + "deferring sync task #{} for {} to the global tick thread", id, owner.value());
             if (RegionizedServer.isGlobalTickThread()) {
                 fallback.run();
             } else {
@@ -164,7 +211,7 @@ public final class BukkitSchedulerBridge {
                                          @NotNull final AtomicReference<TaskHandle> next,
                                          @NotNull final AtomicBoolean cancelled) {
         try {
-            final TaskHandle handle = PluginSchedulerBridge.submitDelayed(
+            final TaskHandle handle = PluginSchedulerBridge.submitDelayedViaBridge(
                     owner,
                     fun.bm.mili.lmili.thread.scheduler.api.RegionTask.builder(-1L)
                             .name("lmili-bukkit-sync-" + id)
@@ -247,7 +294,7 @@ public final class BukkitSchedulerBridge {
                                     @NotNull final AtomicReference<TaskHandle> next,
                                     @NotNull final AtomicBoolean cancelled) {
         try {
-            final TaskHandle handle = PluginSchedulerBridge.submitDelayed(
+            final TaskHandle handle = PluginSchedulerBridge.submitDelayedViaBridge(
                     owner,
                     fun.bm.mili.lmili.thread.scheduler.api.RegionTask.builder(-1L)
                             .name("lmili-bukkit-async-" + id)
@@ -363,12 +410,78 @@ public final class BukkitSchedulerBridge {
 
     @NotNull
     private static PluginId ownerOf(final Plugin plugin) {
-        if (plugin == null) {
-            return LMili.SYSTEM_OWNER_ID;
+        if (plugin != null) {
+            final PluginId direct = LMili.getPluginIdentityManager()
+                    .findByBukkitName(plugin.getName())
+                    .map(identity -> identity.id())
+                    .orElse(null);
+            if (direct != null) {
+                return direct;
+            }
+            // Mili start - fix: bukkit 名字索引落空（身份未注册 / bukkitName 缺失）时，
+            // 依次尝试栈扫描与插件名归一化，避免插件任务被洗成 system 而记入 anonymous。
+            final PluginId fromStack = resolveOwnerFromStack();
+            if (fromStack != null) {
+                return fromStack;
+            }
+            final PluginId normalized = PluginId.tryNormalize(plugin.getName());
+            if (normalized != null) {
+                return normalized;
+            }
+            // Mili start - fix: bukkit 插件名多为单段（PluginId.parse 要求 publisher.plugin），
+            // 归一化失败时补 bukkit 命名空间，让外部桥接任务仍有具体属主，不再记 anonymous。
+            final PluginId bridged = PluginId.tryNormalize("bukkit." + plugin.getName());
+            if (bridged != null) {
+                return bridged;
+            }
+            // Mili end
         }
-        return LMili.getPluginIdentityManager()
-                .findByBukkitName(plugin.getName())
-                .map(identity -> identity.id())
-                .orElse(LMili.SYSTEM_OWNER_ID);
+        // Mili start - fix: 无插件对象的提交同样先做栈扫描；识别不到才回落 lmili.system。
+        final PluginId fromStack = resolveOwnerFromStack();
+        return fromStack != null ? fromStack : LMili.SYSTEM_OWNER_ID;
+        // Mili end
+    }
+
+    /**
+     * 从当前线程调用栈识别提交方插件并映射为已注册身份；识别不到返回 {@code null}。
+     */
+    @Nullable
+    private static PluginId resolveOwnerFromStack() {
+        try {
+            final String pluginName = resolveCallingPluginName();
+            if (pluginName == null || pluginName.equals("unknown")) {
+                return null;
+            }
+            final PluginIdentityManager mgr = LMili.getPluginIdentityManager();
+            final PluginId registered = mgr.findByBukkitName(pluginName)
+                    .map(identity -> identity.id())
+                    .orElse(null);
+            if (registered != null) {
+                return registered;
+            }
+            return PluginId.tryNormalize(pluginName);
+        } catch (final Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * 栈扫描：返回第一个匹配已安装插件主类包名前缀的 Bukkit 插件名。
+     */
+    @Nullable
+    private static String resolveCallingPluginName() {
+        final StackTraceElement[] stack = Thread.currentThread().getStackTrace();
+        for (int i = 3; i < Math.min(stack.length, 15); i++) {
+            final String className = stack[i].getClassName();
+            if (className.startsWith("fun.bm.mili.") || className.startsWith("org.bukkit.")) {
+                continue;
+            }
+            for (final Plugin plugin : Bukkit.getPluginManager().getPlugins()) {
+                if (className.startsWith(plugin.getClass().getPackage().getName())) {
+                    return plugin.getName();
+                }
+            }
+        }
+        return null;
     }
 }

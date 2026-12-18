@@ -1,15 +1,16 @@
 package fun.bm.mili.config.modules.experiment;
 
-import fun.bm.mili.lmili.config.IConfigModule;
-import fun.bm.mili.lmili.config.flags.ConfigClassInfo;
-import fun.bm.mili.lmili.config.flags.ConfigInfo;
-import fun.bm.mili.lmili.enums.EnumConfigCategory;
+/**
+ * 实体异常捕获器开关的常量持有类。
+ *
+ * <p>{@code experiment.disable_entity_exception_catchers} 配置块已在 26.2 配置清理中移除：
+ * 其 {@code enabled} 字段被 NMS 补丁（{@code Level}）以静态字段形式直接引用，无法随配置
+ * 模块一并删除，故保留等价常量以维持编译与既有行为（功能默认关闭）。</p>
+ */
+public final class DisableEntityCatchConfig {
 
-@ConfigClassInfo(category = EnumConfigCategory.EXPERIMENT, name = "disable_entity_exception_catchers")
-public class DisableEntityCatchConfig implements IConfigModule {
-    @ConfigInfo(name = "enabled", comments = """
-            If this config enabled, the server will crash directly when entity ticking has some errors instead of removing the entity to keep server running.
-            It could prevent entity disappearing but may cause more server crashes.
-            DO NOT ENABLE UNLESS YOU KNOW WHAT YOU ARE DOING!!!""")
-    public static boolean enabled = false;
+    /** 是否在实体 tick 出错时直接抛出而非移除实体。 */
+    public static final boolean enabled = false;
+
+    private DisableEntityCatchConfig() {}
 }

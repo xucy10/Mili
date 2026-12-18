@@ -2,6 +2,7 @@ package fun.bm.mili.bridge;
 
 import com.mojang.logging.LogUtils;
 import fun.bm.mili.chunk.MiliChunkSystem;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -9,7 +10,6 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -26,12 +26,9 @@ public final class ChunkRegionBridge {
     public static void init() {
         if (!initialized.compareAndSet(false, true)) return;
 
-        scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "Mili-ChunkRegionBridge");
-            t.setDaemon(true);
-            t.setPriority(Thread.NORM_PRIORITY);
-            return t;
-        });
+        // Mili start - fix: 纳入受管执行器注册表（统一命名/daemon/关闭兜底）
+        scheduler = ManagedExecutors.schedule("chunk-region-bridge", 1);
+        // Mili end
 
         scheduler.scheduleAtFixedRate(
                 ChunkRegionBridge::syncLoadData,
@@ -101,6 +98,9 @@ public final class ChunkRegionBridge {
                 Thread.currentThread().interrupt();
             }
         }
+        // Mili start - fix: 允许重启 —— 关闭后从受管注册表注销，避免同名重复注册异常
+        ManagedExecutors.unregister("chunk-region-bridge");
+        // Mili end
 
         LogUtils.getLogger().info("[Mili] ChunkRegionBridge shutdown");
     }

@@ -103,7 +103,11 @@ public final class SystemGraph {
             }
 
             int id = systems.size();
-            systems.add(new RegisteredSystem(id, profile, regionId, executor));
+            // Mili start - fix: 动态 region 节点在编译期固化为 DYNAMIC_REGION_ID，
+        // 由执行引擎按运行期 context 解析真实 region（避免全部落入 GLOBAL 单飞）。
+        final long effectiveRegionId = profile.dynamicRegion()
+                ? CompiledDag.DYNAMIC_REGION_ID : regionId;
+        systems.add(new RegisteredSystem(id, profile, effectiveRegionId, executor));
             nameToId.put(profile.name(), id);
             invalidateCache();
 

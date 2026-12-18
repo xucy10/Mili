@@ -23,6 +23,15 @@ public final class NexusComponent implements MiliComponent {
 
     private final NexusManager manager = new NexusManager();
 
+    /**
+     * Nexus 专用调度器（Mili start - fix）。
+     *
+     * <p>改造前 Nexus 的计算任务/看门狗/清理器与 LagRemover、NetworkOptimizer、reaper
+     * 共用同一条单线程 {@code HubTaskScheduler}：任一慢任务都会阻塞其余组件（互相污染）。
+     * 现在 Nexus 持有独立实例，与公共 hub 隔离；关闭时先停会话再停调度器。</p>
+     */
+    private HubTaskScheduler computeScheduler;
+
     @Override
     public String id() {
         return "nexus";
@@ -48,8 +57,9 @@ public final class NexusComponent implements MiliComponent {
 
     @Override
     public void onStart(final CoordinatorContext ctx) {
-        final HubTaskScheduler tasks = ctx.requireCapability(CAP_TASKS);
-        this.manager.start(tasks);
+        // Mili start - fix: 使用 Nexus 专用调度器，不再与公共 hub 共享单线程
+        this.computeScheduler = new HubTaskScheduler("Mili-NexusCompute");
+        this.manager.start(this.computeScheduler);
         ctx.provide(CAP_NEXUS, this.manager);
         if (this.manager.isEnabled()) {
             LOGGER.info("[Nexus] coordinator component ready");
@@ -58,13 +68,38 @@ public final class NexusComponent implements MiliComponent {
         }
     }
 
+    /**
+     * Mili start - fix（S-34）：onStart 中途失败时的资源回滚。
+     *
+     * <p>改造前 {@code computeScheduler} 先创建、随后 {@code manager.start} 可能抛异常，
+     * 而协调器对启动失败组件不一定调 onStop —— 专用调度器与已建会话会残留。
+     * 这里把「停止会话 + 关闭调度器」做成可重入的回滚路径。</p>
+     */
     @Override
-    public void onStop(final CoordinatorContext ctx) {
+    public void onRollback(final CoordinatorContext ctx) {
+        rollbackResources();
+    }
+
+    private void rollbackResources() {
         try {
             this.manager.shutdown();
         } catch (final Throwable t) {
-            LOGGER.warn("[Nexus] shutdown failed: {}", t.toString());
+            LOGGER.warn("[Nexus] rollback: manager shutdown failed: {}", t.toString());
         }
+        if (this.computeScheduler != null) {
+            try {
+                this.computeScheduler.close();
+            } catch (final Throwable t) {
+                LOGGER.warn("[Nexus] rollback: scheduler close failed: {}", t.toString());
+            }
+            this.computeScheduler = null;
+        }
+    }
+
+    @Override
+    public void onStop(final CoordinatorContext ctx) {
+        // 与会话关闭、调度器关闭共用同一可重入路径（manager.shutdown 自身幂等）
+        rollbackResources();
     }
 
     @Override

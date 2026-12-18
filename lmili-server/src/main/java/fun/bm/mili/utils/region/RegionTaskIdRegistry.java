@@ -1,12 +1,12 @@
 package fun.bm.mili.utils.region;
 
 import com.mojang.logging.LogUtils;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>
  * Provides thread-safe UUID allocation, registration, lookup, and cleanup
  * for all tasks dispatched through the region scheduling system
- * (RegionBalancer, SmartRegionManager, CrossRegionHelper).
+ * (CrossRegionHelper、RegionTickPool 等区域调度路径)。
  * <p>
  * <b>Design guarantees:</b>
  * <ul>
@@ -75,12 +75,10 @@ public final class RegionTaskIdRegistry {
         if (!INITIALIZED.compareAndSet(false, true)) return;
         SHUTDOWN.set(false);
 
-        cleanupScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "Mili-TaskIdRegistry-Cleanup");
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            return t;
-        });
+        // Mili start - fix: 纳入受管执行器注册表 —— 统一命名、daemon 与关闭兜底
+        // （改造前自建 single-thread scheduler，且不在任何统一关闭路径上，会残留线程）。
+        cleanupScheduler = ManagedExecutors.schedule("region-task-id-cleanup", 1);
+        // Mili end
 
         cleanupScheduler.scheduleAtFixedRate(
                 RegionTaskIdRegistry::evictStaleEntries,

@@ -10,8 +10,7 @@ import fun.bm.mili.lmili.enums.EnumConfigCategory;
 public class LongCommandSupportConfig implements IConfigModule {
     // Mili end
     @ConfigInfo(name = "enabled", comments = """
-            Some long commands can be run through the dialog command,
-            but paper has prohibited it.
-            Enable this to fix this problem.""")
+            部分超长命令本可通过对话命令执行，但 Paper 已禁止该行为。
+            启用此项可修复此问题。""")
     public static boolean enabled = true;
 }

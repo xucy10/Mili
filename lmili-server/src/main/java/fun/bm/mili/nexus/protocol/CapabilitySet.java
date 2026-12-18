@@ -25,9 +25,20 @@ public final class CapabilitySet {
     public static final long MEDIA = 1L << 2;
     /** 多分片帧。 */
     public static final long FRAGMENTATION = 1L << 3;
+    /** 客户端事件通道（客户端 → 服务端结构化事件）。 */
+    public static final long EVENT = 1L << 4;
+    /** 服务端通知（服务端 → 客户端标题/动作栏等结构化呈现）。 */
+    public static final long NOTIFY = 1L << 5;
+    /** 资源包协同（下发描述符、进度与结果回执）。 */
+    public static final long RESOURCE_PACK = 1L << 6;
+    /** 通用透传（插件自定义 channel 的双向字节通道）。 */
+    public static final long PASSTHROUGH = 1L << 7;
+    /** 内容注册表下发与渲染协作（REGISTRY_DELTA / RENDER_PRELOAD / RENDER_ACK）。 */
+    public static final long RENDER = 1L << 8;
 
     /** 全部已定义能力位。 */
-    public static final long ALL_BITS = COMPUTE | CHUNK_INTELLIGENCE | MEDIA | FRAGMENTATION;
+    public static final long ALL_BITS = COMPUTE | CHUNK_INTELLIGENCE | MEDIA | FRAGMENTATION
+            | EVENT | NOTIFY | RESOURCE_PACK | PASSTHROUGH | RENDER;
 
     private static final long KNOWN_MASK = ALL_BITS;
 
@@ -75,6 +86,26 @@ public final class CapabilitySet {
         return this.has(FRAGMENTATION);
     }
 
+    public boolean hasEvent() {
+        return this.has(EVENT);
+    }
+
+    public boolean hasNotify() {
+        return this.has(NOTIFY);
+    }
+
+    public boolean hasResourcePack() {
+        return this.has(RESOURCE_PACK);
+    }
+
+    public boolean hasPassthrough() {
+        return this.has(PASSTHROUGH);
+    }
+
+    public boolean hasRender() {
+        return this.has(RENDER);
+    }
+
     /** 是否包含 {@code required} 中的全部位。 */
     public boolean containsAll(final CapabilitySet required) {
         return (this.bits & required.bits) == required.bits;
@@ -91,7 +122,8 @@ public final class CapabilitySet {
     }
 
     /**
-     * 映射为握手 serviceMask：bit0=compute，bit1=chunk_intelligence，bit2=media。
+     * 映射为握手 serviceMask：bit0=compute，bit1=chunk_intelligence，bit2=media，
+     * bit3=event，bit4=notify，bit5=resource_pack，bit6=passthrough，bit7=render。
      * 该掩码与能力位分离，仅为旧客户端提供粗粒度服务可见性提示。
      */
     public int toServiceMask() {
@@ -104,6 +136,21 @@ public final class CapabilitySet {
         }
         if (this.hasMedia()) {
             mask |= 4;
+        }
+        if (this.hasEvent()) {
+            mask |= 8;
+        }
+        if (this.hasNotify()) {
+            mask |= 16;
+        }
+        if (this.hasResourcePack()) {
+            mask |= 32;
+        }
+        if (this.hasPassthrough()) {
+            mask |= 64;
+        }
+        if (this.hasRender()) {
+            mask |= 128;
         }
         return mask;
     }
@@ -144,7 +191,12 @@ public final class CapabilitySet {
         COMPUTE(CapabilitySet.COMPUTE),
         CHUNK_INTELLIGENCE(CapabilitySet.CHUNK_INTELLIGENCE),
         MEDIA(CapabilitySet.MEDIA),
-        FRAGMENTATION(CapabilitySet.FRAGMENTATION);
+        FRAGMENTATION(CapabilitySet.FRAGMENTATION),
+        EVENT(CapabilitySet.EVENT),
+        NOTIFY(CapabilitySet.NOTIFY),
+        RESOURCE_PACK(CapabilitySet.RESOURCE_PACK),
+        PASSTHROUGH(CapabilitySet.PASSTHROUGH),
+        RENDER(CapabilitySet.RENDER);
 
         private final long bit;
 

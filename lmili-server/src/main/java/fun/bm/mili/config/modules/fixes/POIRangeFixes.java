@@ -8,8 +8,8 @@ import fun.bm.mili.lmili.enums.EnumConfigCategory;
 @ConfigClassInfo(name = "poi_range_fixes", category = EnumConfigCategory.FIXES)
 public class POIRangeFixes implements IConfigModule {
     @ConfigInfo(name = "do_not_compete_poi_if_unloaded", comments = """
-            Do not compete POI if it's unloaded
-            Related with https://github.com/PaperMC/Folia/issues/292 
+            若 POI 未加载则不参与竞争。
+            相关 issue：https://github.com/PaperMC/Folia/issues/292
             """)
     public static boolean doNotCompetePOIIfUnloaded = false;
 }

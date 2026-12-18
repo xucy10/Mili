@@ -1,11 +1,13 @@
 package fun.bm.mili.lmili.thread.regiontick.executor;
 
 import com.mojang.logging.LogUtils;
+import fun.bm.mili.config.modules.optimizations.ChunkTickFrontierGuardConfig;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickContext;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickExecutor;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickSlice;
 import fun.bm.mili.lmili.thread.regiontick.RegionTickWorker;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -94,7 +96,24 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
     private final java.util.concurrent.atomic.AtomicLong lastSlowChunkWarnNs =
             new java.util.concurrent.atomic.AtomicLong(0L);
     private static final long SLOW_CHUNK_WARN_INTERVAL_NS = 5_000_000_000L;
+
+    /** frontier 守卫：因邻居未加载而跳过的 chunk 累计数。 */
+    private final java.util.concurrent.atomic.AtomicLong totalFrontierSkips =
+            new java.util.concurrent.atomic.AtomicLong();
+    /** frontier 守卫的说明性输出节流时间戳（每 30s 至多一次 info）。 */
+    private final java.util.concurrent.atomic.AtomicLong lastFrontierInfoNs =
+            new java.util.concurrent.atomic.AtomicLong(0L);
+    private static final long FRONTIER_INFO_INTERVAL_NS = 30_000_000_000L;
+    /** slice 预算中断：因超出预算而提前停止的 chunk 累计数。 */
+    private final java.util.concurrent.atomic.AtomicLong totalBudgetStops =
+            new java.util.concurrent.atomic.AtomicLong();
     // Mili end
+
+    /** 不触发加载的区块存在性查询（仅供 {@link #neighborsLoaded} 使用，便于单测替换实现）。 */
+    @FunctionalInterface
+    interface ChunkLookup {
+        boolean isLoaded(int chunkX, int chunkZ);
+    }
 
     /**
      * 创建 LMili Tick 执行器。
@@ -129,11 +148,38 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
         int chunksExecuted = 0;
 
         for (int i = 0; i < sliceSize; i++) {
+            // Mili start - fix(perf): slice 预算真的「中断」而不只是告警。
+            // 原来超预算只打日志，慢 slice（常见于卡在区块加载）会把整个 region tick 拖长；
+            // 现在超出即跳出，剩余 chunk 留到下一 tick（随机刻延迟 ≤1 tick）。
+            // 至少执行 1 个 chunk，避免低预算配置下完全饿死。
+            if (i > 0 && ChunkTickFrontierGuardConfig.sliceBudgetStopEnabled) {
+                long elapsedMs = (System.nanoTime() - sliceStart) / 1_000_000;
+                if (elapsedMs >= sliceTimeBudgetMs) {
+                    totalBudgetStops.addAndGet(sliceSize - i);
+                    if (LOGGER.isDebugEnabled()) {
+                        LOGGER.debug("[LMiliTickExecutor] Region #{} slice budget {}ms reached after {}ms, deferring {}/{} chunks",
+                                context.regionId, sliceTimeBudgetMs, elapsedMs, sliceSize - i, sliceSize);
+                    }
+                    break;
+                }
+            }
+            // Mili end
+
             long chunkPosLong = slice.getChunkPos(i);
             int chunkX = net.minecraft.world.level.ChunkPos.getX(chunkPosLong);
             int chunkZ = net.minecraft.world.level.ChunkPos.getZ(chunkPosLong);
             LevelChunk chunk = level.getChunkSource().getChunk(chunkX, chunkZ, false);
             if (chunk == null) continue;
+
+            // Mili start - fix(perf): frontier 守卫 —— 邻居未 FULL 加载时跳过该 chunk 的随机刻，
+            // 避免 SpreadingSnowyBlock 等方块行为经 getBlockState→syncLoad 在区域线程上同步加载区块。
+            if (ChunkTickFrontierGuardConfig.frontierGuardEnabled
+                    && !neighborsLoaded(level, chunkX, chunkZ)) {
+                totalFrontierSkips.incrementAndGet();
+                logFrontierSkipThrottled(context, chunkX, chunkZ);
+                continue;
+            }
+            // Mili end
 
             long chunkStart = System.nanoTime();
             try {
@@ -183,6 +229,51 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
                     context.regionId, sliceElapsedMs, chunksExecuted, sliceSize);
         }
     }
+
+    // Mili start - fix(perf): frontier 守卫 —— 3×3 邻居（默认含对角）必须全部 FULL 加载，
+    // 否则该 chunk 本 tick 的随机刻可能经 getBlockState 触发同步区块加载，把区域线程
+    // 阻塞在 chunk 系统上（mspt 尖峰 / 连续慢 tick → 任务隔离 → TPS 掉落）。
+    static boolean neighborsLoaded(final ChunkLookup lookup,
+                                   final int chunkX,
+                                   final int chunkZ,
+                                   final boolean checkDiagonal) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                if (!checkDiagonal && Math.abs(dx) + Math.abs(dz) == 2) {
+                    continue;
+                }
+                if (!lookup.isLoaded(chunkX + dx, chunkZ + dz)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** 实际调用：用「不创建/不加载」的查询探测邻居（moonrise {@code getChunk(x,z,status,false)}）。 */
+    private static boolean neighborsLoaded(final ServerLevel level, final int chunkX, final int chunkZ) {
+        final boolean checkDiagonal = ChunkTickFrontierGuardConfig.frontierGuardCheckDiagonal;
+        return neighborsLoaded((x, z) -> level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false) != null,
+                chunkX, chunkZ, checkDiagonal);
+    }
+
+    private void logFrontierSkipThrottled(@NotNull final RegionTickContext context,
+                                          final int chunkX,
+                                          final int chunkZ) {
+        final long now = System.nanoTime();
+        final long last = lastFrontierInfoNs.get();
+        if (now - last < FRONTIER_INFO_INTERVAL_NS
+                || !lastFrontierInfoNs.compareAndSet(last, now)) {
+            return;
+        }
+        LOGGER.info("[LMiliTickExecutor] frontier guard: skipping random ticks at [{}, {}] in region #{} "
+                        + "(neighbor chunks not loaded; skipped so far: {})",
+                chunkX, chunkZ, context.regionId, totalFrontierSkips.get());
+    }
+    // Mili end
 
     /**
      * 执行单个 chunk tick。
@@ -311,6 +402,12 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
 
     public long getTotalSliceTimeouts() { return totalSliceTimeouts.get(); }
 
+    /** frontier 守卫累计跳过的 chunk 数（邻居未加载）。 */
+    public long getTotalFrontierSkips() { return totalFrontierSkips.get(); }
+
+    /** slice 预算中断累计延后的 chunk 数。 */
+    public long getTotalBudgetStops() { return totalBudgetStops.get(); }
+
     /**
      * 获取统计信息。
      *
@@ -322,6 +419,8 @@ public final class LMiliTickExecutor implements RegionTickExecutor {
         stats.put("totalChunksExecuted", totalChunksExecuted.get());
         stats.put("totalSlowChunks", totalSlowChunks.get());
         stats.put("totalSliceTimeouts", totalSliceTimeouts.get());
+        stats.put("totalFrontierSkips", totalFrontierSkips.get());
+        stats.put("totalBudgetStops", totalBudgetStops.get());
         stats.put("tickSpeed", tickSpeed);
         stats.put("slowChunkTickMs", slowChunkTickMs);
         stats.put("sliceTimeBudgetMs", sliceTimeBudgetMs);

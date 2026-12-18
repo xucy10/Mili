@@ -125,6 +125,9 @@ public final class RegionTickContext {
     private final LongAdder totalSkippedTicks = new LongAdder();
     private final LongAdder totalLateCompletions = new LongAdder();
     private final LongAdder totalTimeouts = new LongAdder();
+    // Mili start - fix（S-11）：被丢弃（未执行）的 slice 总数，与正常完成区分
+    private final LongAdder totalDroppedSlices = new LongAdder();
+    // Mili end
 
     /**
      * Mili start - fix: 完成等待超时预算（毫秒）。
@@ -344,6 +347,39 @@ public final class RegionTickContext {
             latch.countDown();
         }
         LOGGER.error("[RegionTickContext] Slice failed in region #{} gen={}", regionId, generationId, throwable);
+    }
+
+    /**
+     * Mili start - fix（S-11）：登记一个「未执行」的 slice（队列满丢弃 / 关闭弃单）。
+     *
+     * <p>与 {@link #arriveSlice(long)} 的区别：必须 countDown barrier（否则 barrier 挂起），
+     * 但需在统计上单独记为 dropped，不能当成正常完成的 chunk tick。</p>
+     *
+     * @param generationId slice 所属的 tick generation
+     * @param reason       丢弃原因（诊断用）
+     */
+    public void dropSlice(final long generationId, @NotNull final String reason) {
+        TickGeneration current = currentGeneration.get();
+        if (current == null || current.generationId() != generationId) {
+            totalLateCompletions.increment();
+            LOGGER.debug("[RegionTickContext] Late drop ignored for region #{}: gen={}, current={}",
+                    regionId, generationId, current != null ? current.generationId() : "null");
+            return;
+        }
+        current.markTaskCompleted();
+        current.markTaskDropped();
+        totalDroppedSlices.increment();
+        CountDownLatch latch = this.tickLatch;
+        if (latch != null) {
+            latch.countDown();
+        }
+        LOGGER.warn("[RegionTickContext] Slice dropped in region #{} gen={}: {}",
+                regionId, generationId, reason);
+    }
+
+    /** 累计被丢弃（未执行）的 slice 数。 */
+    public long totalDroppedSlices() {
+        return totalDroppedSlices.sum();
     }
 
     /**

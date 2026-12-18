@@ -70,9 +70,30 @@ public class LinearFormatMigrator {
      *   used by close path for graceful-shutdown durability. {@code false} = honor {@code linearForceOnEverySync}.
      */
     public void writeMainFileBucketed(@NotNull Path mainFile, final boolean forceOverride) throws IOException {
+        // Mili start - perf: 无脏桶时 master 已经是最新的，整文件重写纯属浪费 IO —— 直接跳过。
+        // 两个前提：①master 已存在（否则是首次创建，不能省）；②非强制路径 ——
+        // 优雅关闭用 forceOverride=true 要求把既有 master 真正 fsync 落盘，
+        // 若在这里早退，之前「跳过 fsync」的那次写入就失去了关机时的兜底持久化。
+        boolean anyDirty = false;
+        for (int i = 0; i < BUCKET_COUNT; i++) {
+            if (this.file.isBucketDirty(i)) {
+                anyDirty = true;
+                break;
+            }
+        }
+        if (!anyDirty && !forceOverride && Files.exists(mainFile)) {
+            return;
+        }
+        // Mili end
+
         final Path tmpFilePath = Path.of(mainFile + ".tmp");
         final boolean[] syncedBuckets = new boolean[BUCKET_COUNT];
         final long[] newPositionTable = new long[BUCKET_COUNT];
+        // Mili start - perf: 桶循环里复用流式缓冲与长度缓冲，避免每个桶都 new 一次
+        final ByteArrayOutputStream rawBuf = new ByteArrayOutputStream();
+        final DataOutputStream rawOut = new DataOutputStream(rawBuf);
+        final ByteBuffer lensBuf = ByteBuffer.allocate(8);
+        // Mili end
         // Mili start - fix: 每个被处理的 bucket 在快照前的写入计数；结束时据此判断
         // 同步期间是否又发生写入，决定是否允许清除 dirty（详见下方清理循环）。
         final long[] snapshotWriteCounts = new long[BUCKET_COUNT];
@@ -143,8 +164,7 @@ public class LinearFormatMigrator {
                         snapshotWriteCounts[bucketIndex] = this.file.getBucketWriteCount(bucketIndex);
                         // Mili end
                         final int baseChunk = bucketIndex << BUCKET_SHIFT;
-                        final ByteArrayOutputStream rawBuf = new ByteArrayOutputStream();
-                        final DataOutputStream rawOut = new DataOutputStream(rawBuf);
+                        rawBuf.reset();
                         boolean hasAny = false;
 
                         for (int i = 0; i < BUCKET_SIZE; i++) {
@@ -185,7 +205,7 @@ public class LinearFormatMigrator {
                         // Not dirty: copy bytes from old file if available
                         if (oldPositionTable != null && oldPositionTable[bucketIndex] != 0) {
                             final long oldOffset = oldPositionTable[bucketIndex];
-                            final ByteBuffer lensBuf = ByteBuffer.allocate(8);
+                            lensBuf.clear();
                             readFullyAt(oldChannel, lensBuf, oldOffset);
                             lensBuf.flip();
                             lensBuf.getInt(); // skip originalLen

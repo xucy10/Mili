@@ -11,13 +11,22 @@ public final class SystemProfile {
     private final long[] writeBits;
     private final long[] allBits;
     private final int priority;
+    /**
+     * 是否为动态 region 节点（Mili start - fix）。
+     *
+     * <p>true 时该节点不绑定编译期 region，编译产物固化为
+     * {@link CompiledDag#DYNAMIC_REGION_ID}，由执行引擎在派发时解析真实 region。</p>
+     */
+    private final boolean dynamicRegion;
 
-    private SystemProfile(final String name, final long[] readBits, final long[] writeBits, final long[] allBits, final int priority) {
+    private SystemProfile(final String name, final long[] readBits, final long[] writeBits,
+                          final long[] allBits, final int priority, final boolean dynamicRegion) {
         this.name = name;
         this.readBits = readBits;
         this.writeBits = writeBits;
         this.allBits = allBits;
         this.priority = priority;
+        this.dynamicRegion = dynamicRegion;
     }
 
     public @NotNull String name() { return this.name; }
@@ -25,6 +34,8 @@ public final class SystemProfile {
     public long @NotNull [] writeBits() { return this.writeBits.clone(); }
     public long @NotNull [] allBits() { return this.allBits.clone(); }
     public int priority() { return this.priority; }
+    /** @return true 表示该节点为动态 region 节点（编译期不固化 region）。 */
+    public boolean dynamicRegion() { return this.dynamicRegion; }
 
     // 内部方法：直接访问字段以提高性能，避免克隆
     long[] rawReadBits() { return this.readBits; }
@@ -56,8 +67,17 @@ public final class SystemProfile {
         final EnumSet<ResourceType> reads = EnumSet.noneOf(ResourceType.class);
         final EnumSet<ResourceType> writes = EnumSet.noneOf(ResourceType.class);
         int priority = 0;
+        boolean dynamicRegion = false;
 
         Builder(final String name) { this.name = Objects.requireNonNull(name, "name"); }
+
+        /**
+         * 标记为动态 region 节点（每个 region 各执行一次，可跨 region 并行）。
+         */
+        public @NotNull Builder dynamicRegion(final boolean value) {
+            this.dynamicRegion = value;
+            return this;
+        }
 
         public @NotNull Builder reads(final @NotNull ResourceType @NotNull ... types) {
             Collections.addAll(this.reads, types);
@@ -83,7 +103,7 @@ public final class SystemProfile {
                 long b = i < wBits.length ? wBits[i] : 0L;
                 allBits[i] = a | b;
             }
-            return new SystemProfile(name, rBits, wBits, allBits, priority);
+            return new SystemProfile(name, rBits, wBits, allBits, priority, dynamicRegion);
         }
     }
 }

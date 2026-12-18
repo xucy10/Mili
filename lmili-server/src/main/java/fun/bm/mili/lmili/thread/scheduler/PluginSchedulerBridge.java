@@ -3,14 +3,16 @@ package fun.bm.mili.lmili.thread.scheduler;
 import com.mojang.logging.LogUtils;
 import fun.bm.mili.lmili.api.LMili;
 import fun.bm.mili.lmili.api.identity.PluginId;
-import fun.bm.mili.lmili.api.identity.PluginIdentityManager;
 import fun.bm.mili.lmili.api.identity.PluginRuntimeContext;
-import fun.bm.mili.lmili.api.identity.PluginStatus;
 import fun.bm.mili.lmili.thread.scheduler.api.EntityScheduler;
 import fun.bm.mili.lmili.thread.scheduler.api.EntityTask;
 import fun.bm.mili.lmili.thread.scheduler.api.MiliScheduler;
 import fun.bm.mili.lmili.thread.scheduler.api.RegionTask;
 import fun.bm.mili.lmili.thread.scheduler.api.TaskHandle;
+import fun.bm.mili.lmili.thread.scheduler.security.SchedulerGuard;
+import fun.bm.mili.lmili.thread.scheduler.security.SchedulerGuard.Admission;
+import fun.bm.mili.lmili.thread.scheduler.security.SchedulerGuard.Reservation;
+import fun.bm.mili.lmili.thread.scheduler.security.SchedulerGuard.Source;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -28,7 +30,8 @@ import java.util.concurrent.TimeUnit;
  * <p>Every task submitted through the public {@code Mili.scheduler()} API
  * must carry a {@link PluginId} owner. This bridge:</p>
  * <ul>
- *   <li>Checks the submitting plugin's lifecycle status before admission</li>
+ *   <li>Delegates admission to {@link SchedulerGuard} — the single rule source
+ *       for lifecycle / quota / domain / reservation checks</li>
  *   <li>Tracks submitted {@link TaskHandle}s per owner so they can be
  *       cancelled when the plugin is disabled or unloaded</li>
  *   <li>Wraps every task body with {@link LMili#bindCurrentOwner} /
@@ -50,6 +53,11 @@ public final class PluginSchedulerBridge {
     private static final ConcurrentMap<PluginId, Set<TaskHandle>> TASKS_BY_OWNER =
             new ConcurrentHashMap<>();
 
+    /**
+     * 已提示过「启动期临时放行」的属主，避免同一插件在 onEnable 内每个任务刷一行日志。
+     */
+    private static final Set<PluginId> PROVISIONAL_NOTED = ConcurrentHashMap.newKeySet();
+
     private PluginSchedulerBridge() {}
 
     // ---- lifecycle -------------------------------------------------------
@@ -70,6 +78,15 @@ public final class PluginSchedulerBridge {
             fun.bm.mili.lmili.thread.command.CommandRegistrationDispatcher.onSchedulerReady();
         } catch (final Throwable t) {
             LOGGER.warn("[PluginSchedulerBridge] command registration flush failed", t);
+        }
+        // Mili end
+
+        // Mili start - fix: 装配内容登记权威注册表（内容时间刻与 Nexus 下发的前提）。
+        try {
+            fun.bm.mili.api.Mili.registerContentRegistry(
+                    fun.bm.mili.content.ServerContentRegistry.getInstance());
+        } catch (final Throwable t) {
+            LOGGER.warn("[PluginSchedulerBridge] content registry wiring failed", t);
         }
         // Mili end
     }
@@ -100,37 +117,23 @@ public final class PluginSchedulerBridge {
                     "PluginSchedulerBridge not initialised");
         }
 
-        // 1. Lifecycle admission check
-        if (!owner.equals(LMili.SYSTEM_OWNER_ID)) {
-            final PluginIdentityManager mgr = LMili.getPluginIdentityManager();
-            final PluginStatus status = mgr.getStatus(owner).orElse(null);
-            if (status == null || !status.canSchedule()) {
-                final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
-                if (ctx != null) {
-                    ctx.observability().recordPermissionDenied();
-                }
-                throw new SecurityException(
-                        "Plugin " + owner.value() + " (status=" + status
-                                + ") cannot submit scheduler tasks");
-            }
+        // 1. Lifecycle / quota / guard admission —— 规则单一来源，避免三处漂移
+        final Admission admission = checkAdmission(owner, Source.PUBLIC_API);
 
-            // 2. Quota admission (best-effort: uses the context's built-time domain)
-            final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
-            if (ctx != null) {
-                ctx.requireScheduleSlot();
-                ctx.observability().recordSchedulerRequest();
-                ctx.resourceQuota().onTaskSubmit();
-            }
-        }
-
-        // 3. Wrap with owner-stamped execution context
+        // 2. Wrap with owner-stamped execution context
         final RegionTask stamped = ownerStamped(owner, task);
 
-        // 4. Submit to internal scheduler
-        final TaskHandle handle = sched.submit(stamped);
+        // 3. Submit to internal scheduler
+        final TaskHandle handle;
+        try {
+            handle = sched.submit(stamped);
+        } catch (final Throwable t) {
+            rollbackSubmission(owner, admission);
+            throw t;
+        }
 
-        // 5. Track the handle; remove from tracking on completion
-        trackHandle(owner, handle);
+        // 4. Track the handle; remove from tracking on completion
+        trackHandle(owner, handle, admission.reservation());
 
         return handle;
     }
@@ -156,43 +159,52 @@ public final class PluginSchedulerBridge {
                                            @NotNull final RegionTask task,
                                            final long delay,
                                            @NotNull final TimeUnit unit) {
+        return submitDelayedInternal(owner, task, delay, unit, Source.PUBLIC_API);
+    }
+
+    /**
+     * Bukkit 兼容桥来源的延迟提交。
+     *
+     * <p>Mili start - fix: 兼容桥查不到属主时会退化为 {@code lmili.system}；
+     * 若按普通 PUBLIC_API 提交会占用 system 份额，把「未知属主」洗成内部任务。
+     * 本入口让守卫按 {@link Source#BUKKIT_BRIDGE} 归类为 anonymous 受限名额。</p>
+     */
+    @NotNull
+    public static TaskHandle submitDelayedViaBridge(@NotNull final PluginId owner,
+                                                    @NotNull final RegionTask task,
+                                                    final long delay,
+                                                    @NotNull final TimeUnit unit) {
+        return submitDelayedInternal(owner, task, delay, unit, Source.BUKKIT_BRIDGE);
+    }
+
+    private static TaskHandle submitDelayedInternal(@NotNull final PluginId owner,
+                                                    @NotNull final RegionTask task,
+                                                    final long delay,
+                                                    @NotNull final TimeUnit unit,
+                                                    @NotNull final Source source) {
         final MiliScheduler sched = SCHEDULER;
         if (sched == null) {
             throw new IllegalStateException(
                     "PluginSchedulerBridge not initialised");
         }
 
-        // 1. Lifecycle admission check（与 submit 一致）
-        if (!owner.equals(LMili.SYSTEM_OWNER_ID)) {
-            final PluginIdentityManager mgr = LMili.getPluginIdentityManager();
-            final PluginStatus status = mgr.getStatus(owner).orElse(null);
-            if (status == null || !status.canSchedule()) {
-                final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
-                if (ctx != null) {
-                    ctx.observability().recordPermissionDenied();
-                }
-                throw new SecurityException(
-                        "Plugin " + owner.value() + " (status=" + status
-                                + ") cannot submit scheduler tasks");
-            }
+        // 1. Lifecycle / quota / guard admission（与 submit 一致，单一规则来源）
+        final Admission admission = checkAdmission(owner, source);
 
-            // 2. Quota admission
-            final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
-            if (ctx != null) {
-                ctx.requireScheduleSlot();
-                ctx.observability().recordSchedulerRequest();
-                ctx.resourceQuota().onTaskSubmit();
-            }
-        }
-
-        // 3. Wrap with owner-stamped execution context
+        // 2. Wrap with owner-stamped execution context
         final RegionTask stamped = ownerStamped(owner, task);
 
-        // 4. 提交到权威调度器的真实延迟队列（到期前可取消，取消触发 recordTerminal）
-        final TaskHandle handle = sched.scheduleDelayed(stamped, delay, unit);
+        // 3. 提交到权威调度器的真实延迟队列（到期前可取消，取消触发 recordTerminal）
+        final TaskHandle handle;
+        try {
+            handle = sched.scheduleDelayed(stamped, delay, unit);
+        } catch (final Throwable t) {
+            rollbackSubmission(owner, admission);
+            throw t;
+        }
 
-        // 5. Track the handle; remove from tracking on completion
-        trackHandle(owner, handle);
+        // 4. Track the handle; remove from tracking on completion
+        trackHandle(owner, handle, admission.reservation());
 
         return handle;
     }
@@ -217,27 +229,8 @@ public final class PluginSchedulerBridge {
                     "PluginSchedulerBridge not initialised");
         }
 
-        // Lifecycle admission (same as submit)
-        if (!owner.equals(LMili.SYSTEM_OWNER_ID)) {
-            final PluginIdentityManager mgr = LMili.getPluginIdentityManager();
-            final PluginStatus status = mgr.getStatus(owner).orElse(null);
-            if (status == null || !status.canSchedule()) {
-                final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
-                if (ctx != null) ctx.observability().recordPermissionDenied();
-                throw new SecurityException(
-                        "Plugin " + owner.value() + " (status=" + status
-                                + ") cannot submit entity tasks");
-            }
-            final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
-            if (ctx != null) {
-                // Mili start - fix: 补齐与 submit/submitDelayed 一致的并发槽位准入，
-                // 此前实体任务绕过了 requireScheduleSlot()，配额可被实体路径穿透
-                ctx.requireScheduleSlot();
-                // Mili end
-                ctx.observability().recordSchedulerRequest();
-                ctx.resourceQuota().onTaskSubmit();
-            }
-        }
+        // Lifecycle / quota / guard admission（与 submit 一致，单一规则来源）
+        final Admission admission = checkAdmission(owner, Source.ENTITY_API);
 
         final EntityTask stamped = new EntityTask() {
             @Override
@@ -267,9 +260,112 @@ public final class PluginSchedulerBridge {
             }
         };
 
-        final TaskHandle handle = sched.forEntity(ref).submit(stamped);
-        trackHandle(owner, handle);
+        final TaskHandle handle;
+        try {
+            handle = sched.forEntity(ref).submit(stamped);
+        } catch (final Throwable t) {
+            rollbackSubmission(owner, admission);
+            throw t;
+        }
+        trackHandle(owner, handle, admission.reservation());
         return handle;
+    }
+
+    // ---- admission -------------------------------------------------------
+
+    /**
+     * 统一的属主准入（单参重载，供既有测试与内部调用）。
+     *
+     * <p><b>Mili start - fix</b>：准入规则集中到 {@link SchedulerGuard}，本方法只做
+     * 「调用守卫 → 抛异常 → 记账」的薄封装。此前三条提交路径各自内联一份规则，
+     * 且身份未注册时直接拒绝 —— 而适配层调用方常对提交结果 {@code future.join()}，
+     * 启动期（onEnable）拒绝或阻塞都会把 Server 线程锁死。现在未注册身份由守卫
+     * 有限额放行（不排队、不阻塞），注册完成后自动回到正常治理路径。</p>
+     *
+     * @param owner 提交方的插件身份
+     * @throws SecurityException 身份已注册但不允许调度（禁用/失败/冲突/超配额/超域并发）
+     */
+    // 包私有（非 private）：供 PluginSchedulerBridgeAdmissionTest 直接验证启动期准入策略。
+    static void checkAdmission(@NotNull final PluginId owner) {
+        checkAdmission(owner, Source.PUBLIC_API);
+    }
+
+    /**
+     * 带来源的准入（返回守卫判定，供提交路径记录受限名额并在终态释放）。
+     */
+    static Admission checkAdmission(@NotNull final PluginId owner,
+                                    @NotNull final Source source) {
+        final Admission admission = SchedulerGuard.getInstance().admit(owner, source);
+        if (!admission.allowed()) {
+            final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
+            if (ctx != null) {
+                ctx.observability().recordPermissionDenied();
+            }
+            throw new SecurityException(admission.reason());
+        }
+
+        // Mili start - fix：运行期作用域执法 —— 即使守卫放行（身份、配额都合法），
+        // 提交发起者仍可能不在插件声明的 mainClass 闭包内，或以 lmili.system 名义
+        // 伪装提交。该判定只做一次类名查表 + 有限栈扫描，且仅对有明确声明范围的
+        // 插件生效；内部来源不参与（内部组件本身就是受信执行体）。
+        if (source != Source.INTERNAL) {
+            final fun.bm.mili.identity.scope.PluginScopeRegistry.Decision scopeDecision =
+                    fun.bm.mili.identity.scope.PluginScopeRegistry.getInstance().evaluate(owner);
+            if (!scopeDecision.allowed()) {
+                final PluginRuntimeContext scopeCtx = PluginRuntimeContext.forPluginId(owner);
+                if (scopeCtx != null) {
+                    scopeCtx.observability().recordPermissionDenied();
+                }
+                LOGGER.warn("[PluginSchedulerBridge] submission denied by scope enforcement "
+                                + "for {}: {}", owner.value(), scopeDecision.reason());
+                throw new SecurityException(scopeDecision.reason());
+            }
+        }
+        // Mili end
+
+        final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
+        if (ctx != null) {
+            ctx.observability().recordSchedulerRequest();
+            // Mili start - fix（S-07）：quota 已由守卫原子预留时不得重复计数，否则会计翻倍。
+            if (!admission.quotaReserved()) {
+                ctx.resourceQuota().onTaskSubmit();
+            }
+            // Mili end
+        } else if (admission.reservation() == Reservation.PROVISIONAL
+                && PROVISIONAL_NOTED.add(owner)) {
+            LOGGER.debug("[PluginSchedulerBridge] identity {} not registered yet "
+                    + "(startup window); provisional admission limited by SchedulerGuard",
+                    owner.value());
+        }
+        return admission;
+    }
+
+    /** 释放一次准入占用的受限名额（与 {@link SchedulerGuard#admit} 配对）。 */
+    static void releaseReservation(@NotNull final PluginId owner,
+                                   @NotNull final Reservation reservation) {
+        switch (reservation) {
+            case PROVISIONAL -> SchedulerGuard.getInstance().releaseProvisional(owner);
+            case SYSTEM, ANONYMOUS -> SchedulerGuard.getInstance().release(reservation);
+            case NONE -> { }
+        }
+    }
+
+    /**
+     * 提交同步失败回滚（Mili start - fix：S-06 / S-08）。
+     *
+     * <p>底层调度器抛异常意味着任务从未真正进入执行队列：必须同时撤销守卫受限名额与
+     * runtime quota 预留，否则 tasksQueued/submitted 虚增，后续配额误拒。
+     * owner 从 admission 上下文取，不再依赖调用方重复传递身份参数。</p>
+     */
+    static void rollbackSubmission(@NotNull final PluginId owner,
+                                  @NotNull final Admission admission) {
+        releaseReservation(owner, admission.reservation());
+        if (admission.quotaReserved()) {
+            final PluginRuntimeContext ctx = PluginRuntimeContext.forPluginId(owner);
+            if (ctx != null) {
+                ctx.resourceQuota().rollbackSubmission();
+            }
+        }
     }
 
     // ---- operator actions ------------------------------------------------
@@ -329,6 +425,31 @@ public final class PluginSchedulerBridge {
 
         // Clean up the runtime context index
         PluginRuntimeContext.unregisterForPluginId(owner);
+
+        // Mili start - fix: 同步清理该插件登记的内容条目与内容 tick 模板/追踪位置
+        try {
+            fun.bm.mili.content.ServerContentRegistry.getInstance().onPluginUnloaded(owner);
+            fun.bm.mili.content.ContentTickEngine.getInstance().onPluginUnloaded(owner);
+        } catch (final Throwable t) {
+            LOGGER.warn("[PluginSchedulerBridge] content cleanup failed for {}: {}", owner.value(), t.toString());
+        }
+        // Mili end
+
+        // Mili start - fix: 同步注销该插件注册的协调器组件，使其 onStop 纳入统一生命周期。
+        // 与上下文索引、调度句柄一样，漏掉这一步会让插件组件在卸载后继续运行。
+        try {
+            final fun.bm.mili.lmili.api.coordinator.Coordinator coordinator = LMili.coordinator();
+            if (coordinator instanceof fun.bm.mili.lmili.coordinator.MiliCoordinator mc) {
+                mc.unregisterPluginComponents(owner);
+            }
+        } catch (final Throwable t) {
+            LOGGER.warn("[PluginSchedulerBridge] failed to unregister coordinator components for {}: {}",
+                    owner.value(), t.toString());
+        }
+
+        // Mili start - fix: 同步注销依赖诊断登记（与调度句柄、上下文索引一致收口）
+        fun.bm.mili.lmili.api.identity.DependencyDiagnostics.unregister(owner);
+        // Mili end
 
         // Mili start - fix: 遗留 Bukkit 调度器桥接（BukkitSchedulerBridge）的任务追踪表
         // 独立于 TASKS_BY_OWNER；不清理会在插件热重载/频繁装卸时持续累积（每个未完成任务
@@ -433,20 +554,32 @@ public final class PluginSchedulerBridge {
 
     // ---- internals ------------------------------------------------------
 
+    /**
+     * 追踪句柄并配对释放守卫预留。
+     *
+     * <p>Mili start - fix: {@code lmili.system} 以前完全跳过追踪（不计数、不回调），
+     * 成为「污染统一任务管理器」的隐蔽入口。现在 system 也会注册终态回调以释放其
+     * 守卫名额，只是不进入按插件索引的 {@link #TASKS_BY_OWNER}（避免无界膨胀）。</p>
+     */
     private static void trackHandle(@NotNull final PluginId owner,
-                                    @NotNull final TaskHandle handle) {
-        // Skip tracking for system tasks
-        if (owner.equals(LMili.SYSTEM_OWNER_ID)) return;
+                                    @NotNull final TaskHandle handle,
+                                    @NotNull final Reservation reservation) {
+        final boolean system = owner.equals(LMili.SYSTEM_OWNER_ID);
+        if (!system) {
+            final Set<TaskHandle> set = TASKS_BY_OWNER.computeIfAbsent(
+                    owner, k -> ConcurrentHashMap.newKeySet());
+            set.add(handle);
+        }
 
-        final Set<TaskHandle> set = TASKS_BY_OWNER.computeIfAbsent(
-                owner, k -> ConcurrentHashMap.newKeySet());
-        set.add(handle);
-
-        // Auto-remove on completion so the set stays lean, and record the
-        // terminal state on the owner's quota.
+        // Auto-remove on completion so the set stays lean, record the terminal
+        // state on the owner's quota, and release the guard reservation.
         handle.onComplete(h -> {
-            set.remove(h);
+            if (!system) {
+                final Set<TaskHandle> set = TASKS_BY_OWNER.get(owner);
+                if (set != null) set.remove(h);
+            }
             recordTerminal(owner, h);
+            releaseReservation(owner, reservation);
         });
     }
 

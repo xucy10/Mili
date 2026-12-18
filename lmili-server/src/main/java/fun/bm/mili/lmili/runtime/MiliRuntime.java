@@ -17,7 +17,6 @@ import fun.bm.mili.lmili.runtime.task.TickTaskType;
 import fun.bm.mili.lmili.thread.runtime.metrics.RuntimeMetrics;
 import fun.bm.mili.lmili.thread.scheduler.MiliTickRegionScheduler;
 import fun.bm.mili.lmili.thread.scheduler.MiliSchedulerHolder;
-import fun.bm.mili.utils.performance.AdaptiveTPSManager;
 import org.slf4j.Logger;
 
 import java.time.Duration;
@@ -99,18 +98,11 @@ public final class MiliRuntime {
     // ================= 生命周期 =================
 
     /**
-     * 启动（幂等）：停用旧 AdaptiveTPSManager（D-14；disable() 不改其逻辑）→
-     * 初始快照发布 → 模块 onRuntimeStart → 控制周期。
+     * 启动（幂等）：初始快照发布 → 模块 onRuntimeStart → 控制周期。
      */
     public void start() {
         if (!lifecycle.compareAndSet(LifecycleState.NEW, LifecycleState.STARTED)) {
             return;
-        }
-        try {
-            AdaptiveTPSManager.disable();
-        // 修复：缩小异常捕获范围，只捕获 RuntimeException，让 Error 正常传播
-        } catch (RuntimeException e) {
-            LOGGER.warn("[MiliRuntime] AdaptiveTPSManager.disable failed (ignored)", e);
         }
         try {
             policy.initialize();

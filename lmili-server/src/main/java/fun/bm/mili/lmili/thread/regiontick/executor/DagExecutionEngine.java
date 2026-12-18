@@ -182,14 +182,26 @@ public final class DagExecutionEngine {
             return; // 已取消，不再提交新节点
         }
 
-        final long nodeRegionId = dag.regionId(nodeId);
+        final long declaredRegionId = dag.regionId(nodeId);
+
+        // Mili start - fix: 动态节点在编译期固化为 DYNAMIC_REGION_ID，此处解析为运行期
+        // 真实 region，使每个 region 的 chunk tick 走各自 Region Worker 并行执行，而不是一律
+        // 落入 token=-1 的全局单飞队列。缺失有效 region（如全局 tick 上下文）时退化为 GLOBAL，
+        // 保持既有安全语义。
+        final long nodeRegionId;
+        if (declaredRegionId == CompiledDag.DYNAMIC_REGION_ID) {
+            final long liveRegionId = currentRegionContext.regionId;
+            nodeRegionId = liveRegionId > 0L ? liveRegionId : CompiledDag.GLOBAL_REGION_ID;
+        } else {
+            nodeRegionId = declaredRegionId;
+        }
 
         // 构造节点 body 之前，校验"节点 regionId 与当前 region 上下文"
         // 的一致性约束。这是一个轻量级检查（只读 currentRegionContext.regionId），
         // 真正的路由由 NodeScheduler 强制：
         //   - SameRegionNodeScheduler 只接受同 region + global
         //   - CompositeNodeScheduler 按 regionId 路由跨 region 节点
-        // 这里再加一层防御：若节点 regionId 不合法（< 0 且 != GLOBAL），直接拒绝。
+        // 这里再加一层防御：若节点 regionId 不合法（< 0 且既非 GLOBAL 也非 DYNAMIC），直接拒绝。
         if (nodeRegionId < 0 && nodeRegionId != CompiledDag.GLOBAL_REGION_ID) {
             LOGGER.error("[DAG] Illegal regionId {} for node {} — refusing to dispatch",
                     nodeRegionId, nodeId);
@@ -200,7 +212,7 @@ public final class DagExecutionEngine {
         }
 
         // 构造节点 body：执行节点逻辑 + 后继节点派发
-        final Runnable body = () -> {
+        final Runnable rawBody = () -> {
             if (handle.isCancelled() || state.isCancelled()) {
                 return; // 执行前再次检查取消状态
             }
@@ -287,6 +299,19 @@ public final class DagExecutionEngine {
                 tickCtx.complete();
             }
         };
+
+        // Mili start - fix（S-10）：包一层「已启动/已退出」记账。
+        // fail() 不再让 completion() 立刻异常完成 —— 只有等所有已启动节点真正退出后，
+        // 未启动节点的 Future 才一并异常收尾，避免上层在节点仍改世界时结束 Generation。
+        final Runnable body = () -> {
+            handle.markNodeStarted(nodeId);
+            try {
+                rawBody.run();
+            } finally {
+                handle.signalNodeComplete(nodeId);
+            }
+        };
+        // Mili end
 
         // 通过 NodeScheduler 派发 —— 按 regionId 自动路由
         try {
@@ -385,11 +410,24 @@ public final class DagExecutionEngine {
         /** 是否已失败 */
         private volatile Throwable failure;
 
+        /**
+         * Mili start - fix（S-10）：已开始执行（body 已进入）的节点数。
+         * fail 时只有等它们全部退出，completion() 才能以异常完成。
+         */
+        private final java.util.concurrent.atomic.AtomicInteger runningNodes =
+                new java.util.concurrent.atomic.AtomicInteger();
+        /** 节点 body 是否已启动（与 signal 配对记账）。 */
+        private final java.util.concurrent.atomic.AtomicIntegerArray started;
+        /** 节点是否已登记终态（幂等）。 */
+        private final java.util.concurrent.atomic.AtomicIntegerArray signalled;
+
         @SuppressWarnings("unchecked")
         TaskHandle(final int totalNodes) {
             this.totalNodes = totalNodes;
             this.remaining = new AtomicInteger(totalNodes);
             this.nodeFutures = new CompletableFuture[totalNodes];
+            this.started = new java.util.concurrent.atomic.AtomicIntegerArray(totalNodes);
+            this.signalled = new java.util.concurrent.atomic.AtomicIntegerArray(totalNodes);
 
             // 初始化每个节点的 Future
             for (int i = 0; i < totalNodes; i++) {
@@ -420,44 +458,78 @@ public final class DagExecutionEngine {
             return allDone;
         }
 
+        /** 标记节点 body 已开始执行（由派发外壳调用）。 */
+        void markNodeStarted(final int nodeId) {
+            started.set(nodeId, 1);
+            runningNodes.incrementAndGet();
+        }
+
         /**
-         * 标记节点完成。
+         * 标记节点完成（幂等）。
+         *
+         * <p>Mili start - fix（S-10）：若 DAG 已失败，则该节点的 Future 以异常收尾；
+         * 并且只有当最后一个运行中的节点退出后，才把从未启动的节点 Future 一并异常收尾，
+         * 使 {@link #completion()} 真正反映「所有已启动节点都已退出」。</p>
          *
          * @param nodeId 完成的节点 ID
          */
         void signalNodeComplete(final int nodeId) {
-            CompletableFuture<Void> future = nodeFutures[nodeId];
-            if (future != null) {
+            finishNode(nodeId);
+            if (started.get(nodeId) == 1 && runningNodes.decrementAndGet() == 0) {
+                finishPendingNodesExceptionally();
+            }
+        }
+
+        /** 以当前 failure（可能为 null）结算单个节点 Future；返回 true 表示本次是首次登记。 */
+        private boolean finishNode(final int nodeId) {
+            if (!signalled.compareAndSet(nodeId, 0, 1)) {
+                return false;
+            }
+            final CompletableFuture<Void> future = nodeFutures[nodeId];
+            final Throwable t = this.failure;
+            if (t != null) {
+                future.completeExceptionally(t);
+            } else {
                 future.complete(null);
             }
+            remaining.decrementAndGet();
+            return true;
+        }
 
-            // 递减剩余计数
-            if (remaining.decrementAndGet() == 0) {
-                // 所有节点已完成，allDone 会自动完成
+        /** 把所有尚未登记终态（即从未启动）的节点以当前 failure 异常收尾。 */
+        private void finishPendingNodesExceptionally() {
+            final Throwable t = this.failure;
+            if (t == null) {
+                return;
+            }
+            for (int i = 0; i < totalNodes; i++) {
+                finishNode(i);
             }
         }
 
         /**
          * 标记执行失败。
          *
+         * <p>Mili start - fix（S-10）：不再立即把所有节点 Future 置为异常完成。
+         * 从未启动的节点可以立刻收尾；但<b>已经在执行</b>的节点必须等其自然退出，
+         * 否则 completion() 会先于节点体结束，上层可能在节点仍修改世界时终结 Generation。</p>
+         *
          * @param throwable 失败原因
          */
         void fail(final Throwable throwable) {
             this.failure = throwable;
-            // 取消所有未完成节点的 Future
-            for (CompletableFuture<Void> future : nodeFutures) {
-                future.completeExceptionally(throwable);
+            if (runningNodes.get() == 0) {
+                finishPendingNodesExceptionally();
             }
         }
 
         /**
          * 取消执行 —— 标记为已取消，阻止后续节点提交。
+         *
+         * <p>Mili start - fix（S-10）：与 {@link #fail} 同策略，不欺骗 completion()。</p>
          */
         public void cancel() {
-            this.failure = new java.util.concurrent.CancellationException("DAG execution cancelled");
-            for (CompletableFuture<Void> future : nodeFutures) {
-                future.cancel(false);
-            }
+            fail(new java.util.concurrent.CancellationException("DAG execution cancelled"));
         }
 
         /**

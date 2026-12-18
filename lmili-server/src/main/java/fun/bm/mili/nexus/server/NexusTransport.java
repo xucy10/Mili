@@ -18,6 +18,11 @@ public final class NexusTransport {
     private NexusTransport() {
     }
 
+    /** 入站异常日志最小间隔（毫秒）；期间只记 debug，避免恶意/损坏客户端刷屏。 */
+    private static final long WARN_INTERVAL_MS = 60_000L;
+
+    private static final java.util.concurrent.atomic.AtomicLong LAST_WARN_AT = new java.util.concurrent.atomic.AtomicLong(0L);
+
     /**
      * 处理入站原始负载。
      *
@@ -32,9 +37,20 @@ public final class NexusTransport {
         try {
             return manager.onRawPacket(player, data);
         } catch (final Throwable t) {
-            // 协议层任何异常都不得影响网络线程
-            LOGGER.warn("[Nexus] inbound handling failed: {}", t.toString());
+            // 协议层任何异常都不得影响网络线程；异常日志限流，防止刷屏。
+            logInboundFailure(t);
             return true;
+        }
+    }
+
+    /** 限流入站异常日志：窗口内首条记 warn，其余仅 debug。 */
+    private static void logInboundFailure(final Throwable t) {
+        final long now = System.currentTimeMillis();
+        final long last = LAST_WARN_AT.get();
+        if (now - last >= WARN_INTERVAL_MS && LAST_WARN_AT.compareAndSet(last, now)) {
+            LOGGER.warn("[Nexus] inbound handling failed (rate-limited): {}", t.toString());
+        } else {
+            LOGGER.debug("[Nexus] inbound handling failed: {}", t.toString());
         }
     }
 }

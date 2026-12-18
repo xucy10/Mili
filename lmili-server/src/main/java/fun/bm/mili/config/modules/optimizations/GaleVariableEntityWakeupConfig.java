@@ -8,10 +8,10 @@ import fun.bm.mili.lmili.enums.EnumConfigCategory;
 @ConfigClassInfo(category = EnumConfigCategory.OPTIMIZATIONS, name = "variable_entity_waking_up")
 public class GaleVariableEntityWakeupConfig implements IConfigModule {
     @ConfigInfo(name = "entity_wakeup_duration_ratio_standard_deviation", comments = """
-            If this value is set to any value > 0, waking up inactive entities happens spread over time, instead of many entities at once. This makes entities feel and behave more natural.
-            This setting is the coefficient of variation, or σ / μ (the ratio of the standard deviation to the mean) of the inactivity duration.
-            
-            In other words, this setting is the value σ, so that the regular inactivity duration will be multiplied by a factor normal_distribution(μ = 1, σ).
-            If a value ≤ 0 is given, variable entity wake-up is disabled.""")
+            若将该值设为任意大于 0 的数，非活跃实体将随时间分散地被唤醒，而不是大量实体同时唤醒，让实体表现更自然。
+            本设置是休眠时长的变异系数，即 σ / μ（标准差与均值之比）。
+
+            换句话说，本设置就是 σ 值，常规休眠时长会乘上 normal_distribution(μ = 1, σ) 的因子。
+            若给定值 ≤ 0，则禁用可变实体唤醒。""")
     public static double entityWakeUpDurationRatioStandardDeviation = 0.2;
 }

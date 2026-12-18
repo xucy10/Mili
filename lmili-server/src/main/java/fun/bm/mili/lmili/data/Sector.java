@@ -126,14 +126,24 @@ public class Sector {
     @NotNull
     public ByteBuffer getEncoded() {
         final ByteBuffer buffer = ByteBuffer.allocate(sizeOfSingle());
-
-        buffer.putLong(this.offset);
-        buffer.putLong(this.length);
-        buffer.put((byte) (this.hasData ? 1 : (this.cleared ? 2 : 0)));
+        this.encodeInto(buffer);
         buffer.flip();
 
         return buffer;
     }
+
+    /**
+     * Mili start - perf: 把 17 字节编码直接写入调用方提供的缓冲区。
+     *
+     * <p>供 {@code OptimizedLinearRegionFile} 在已持有写锁、且缓冲可复用的路径上避免每次
+     * 分配新的 17B ByteBuffer（每个 chunk 写都会走到这里）。</p>
+     */
+    public void encodeInto(@NotNull final ByteBuffer dst) {
+        dst.putLong(this.offset);
+        dst.putLong(this.length);
+        dst.put((byte) (this.hasData ? 1 : (this.cleared ? 2 : 0)));
+    }
+    // Mili end
 
     /**
      * Restore sector metadata from an encoded buffer.

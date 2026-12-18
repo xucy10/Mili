@@ -127,6 +127,19 @@ public final class PluginThreadMonitor {
     }
 
     /**
+     * 检查当前线程是否是 LMili 登记过的受控（SafeThread）线程。
+     *
+     * <p>与 {@link #allowThreadCreation()} 不同，本方法只回答「当前线程自身
+     * 是否在监控表中」，不会因调用方是框架线程而返回 true。
+     *
+     * @return true 如果当前线程已登记且被允许
+     */
+    public boolean isRegisteredAllowedThread() {
+        final MonitoredThread current = monitoredThreads.get(Thread.currentThread().threadId());
+        return current != null && current.isAllowed;
+    }
+
+    /**
      * 获取检测到的违规线程总数。
      *
      * @return 违规线程数

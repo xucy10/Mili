@@ -62,6 +62,9 @@ public final class MiliGameSystems {
             .reads(ResourceType.BLOCK_STATE, ResourceType.ENTITY_CHUNK_LOCATION)
             .writes(ResourceType.BLOCK_STATE)
             .priority(2)
+            // Mili start - fix: 每个 region 各执行一次，运行期解析真实 regionId，
+            // 避免全部落入 GLOBAL(-1) 单飞队列导致多 region chunk tick 串行。
+            .dynamicRegion(true)
             .build();
 
     /**

@@ -26,6 +26,8 @@ public enum WireType {
     CHUNK_PREDICT_QUERY(0x21),
     CHUNK_STATE_UPDATE(0x22),
     CHUNK_ACK(0x23),
+    /** 客户端周期上报的玩家位置（方块坐标 float x3），用于服务端行为预测驱动预取。 */
+    CHUNK_POSITION(0x24),
 
     // ── 媒体播放控制 ─────────────────────────────────────────
     MEDIA_PLAY(0x30),
@@ -36,7 +38,35 @@ public enum WireType {
     MEDIA_LOOP(0x35),
     MEDIA_SEEK(0x36),
     MEDIA_FEEDBACK(0x37),
-    MEDIA_STATE(0x38);
+    MEDIA_STATE(0x38),
+
+    // ── 客户端事件通道（客户端 → 服务端） ─────────────────────
+    CLIENT_EVENT(0x40),
+
+    // ── 事件回执（服务端 → 客户端） ───────────────────────────
+    EVENT_RECEIPT(0x42),
+
+    // ── 服务端通知（服务端 → 客户端） ─────────────────────────
+    SERVER_NOTIFY(0x41),
+
+    // ── 资源包协同 ───────────────────────────────────────────
+    /** 服务端下发资源包描述符（url/sha1/是否必需）。 */
+    RESOURCE_PACK_PUSH(0x50),
+    /** 客户端下载进度（stage + 已下载字节）。 */
+    RESOURCE_PACK_PROGRESS(0x51),
+    /** 客户端最终结果（成功/失败/拒绝）。 */
+    RESOURCE_PACK_RESULT(0x52),
+
+    // ── 通用透传（双向，方向由发送方决定） ───────────────────
+    PASSTHROUGH(0x60),
+
+    // ── 内容注册表 / 渲染协作 ───────────────────────────────
+    /** 服务端下发权威内容登记增量（kind/id/displayName），用于客户端建立自定义内容身份表。 */
+    REGISTRY_DELTA(0x70),
+    /** 服务端请求客户端预加载指定内容（模型/纹理等静态资源），降低首次渲染开销。 */
+    RENDER_PRELOAD(0x71),
+    /** 客户端回执：预加载结果（成功/失败）。 */
+    RENDER_ACK(0x72);
 
     private final int id;
 

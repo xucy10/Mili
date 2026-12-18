@@ -121,6 +121,31 @@ public final class UnifiedSchedulerAPI {
     }
 
     /**
+     * 获取当前调用线程关联的插件 ID（仅识别，不做权限校验）。
+     *
+     * <p>Mili start - fix: {@link #forCurrentPlugin()} 会走
+     * {@link SchedulerSecurityManager#checkPluginPermission}，启动早期身份未注册时会
+     * 抛 {@code SecurityException}；{@code SafeThread} 这类「只关心属主」的调用点需要
+     * 一个不触发准入校验的解析入口。</p>
+     *
+     * @return 识别到的插件 ID；无法识别时返回 {@link LMili#SYSTEM_OWNER_ID}
+     */
+    @NotNull
+    public static PluginId detectCurrentPlugin() {
+        return resolveCurrentPlugin();
+    }
+
+    /**
+     * 已装配的线程监控器（未装配时为 {@code null}）。
+     *
+     * <p>供 {@link SafeThread} 把自建线程登记进 LMili 监控，使插件禁用时能被联锁中断。</p>
+     */
+    @Nullable
+    public static PluginThreadMonitor threadMonitor() {
+        return threadMonitor;
+    }
+
+    /**
      * 检查当前线程是否有权创建线程。
      *
      * <p>插件不应自行创建线程，所有异步任务应通过调度 API 提交。

@@ -381,6 +381,13 @@ public final class TaskIsolationManager {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
+                // Mili start - fix（S-14）：join 超时 ≠ 线程已退出。
+                // 不响应中断的任务可能仍在跑，必须留痕而不是静默当作已停止。
+                if (thread.isAlive()) {
+                    LOGGER.warn("[TaskIsolation] Dedicated thread {} for region #{} still alive "
+                                    + "after shutdown join timeout (interrupt-ignoring task?)",
+                            thread.getName(), regionId);
+                }
             }
         }
     }

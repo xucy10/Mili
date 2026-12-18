@@ -68,6 +68,18 @@ public interface MiliComponent {
     void onStart(CoordinatorContext ctx) throws Exception;
 
     /**
+     * 启动失败回滚回调（默认空实现，Mili start - fix：S-18）。
+     *
+     * <p>{@link #onStart} 一旦抛异常，可能已经创建了部分资源（线程池、句柄、注册项等）。
+     * 协调器在把组件标记为 FAILED 之前会调用本方法，给实现一个明确的清理机会。</p>
+     *
+     * <p>实现必须<b>幂等</b>；本方法抛出的异常会被协调器捕获并记录，不会影响其它组件。
+     * 若 {@link #onStart} 自己已保证「失败即回滚」，可以不实现本方法。</p>
+     */
+    default void onRollback(CoordinatorContext ctx) {
+    }
+
+    /**
      * 停止回调（默认空实现）。
      *
      * <p>实现必须<b>幂等</b>且<b>不抛异常</b>（异常由协调器捕获并记录）。

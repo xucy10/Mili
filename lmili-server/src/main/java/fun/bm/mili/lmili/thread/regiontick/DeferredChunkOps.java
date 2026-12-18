@@ -108,4 +108,16 @@ public final class DeferredChunkOps {
     public long getTotalEnqueued() { return totalEnqueued.get(); }
     public long getTotalDrained() { return totalDrained.get(); }
     public long getTotalRejected() { return totalRejected.get(); }
+
+    /**
+     * 记录一次「已被正确路由/执行」的 op。
+     *
+     * <p>Mili start - fix: {@link #moveToAndClear} 路径（RegionTickDispatcher 跨 owner 转发）
+     * 既不经过 {@link #drainAll}，也就不会增加任何计数 —— 改造前只能用 enqueued/drained
+     * 差值粗估。这里由调用方显式记录，使转发成功/失败可精确观测。</p>
+     */
+    public void recordDrained() { totalDrained.incrementAndGet(); }
+
+    /** 记录一次「无调度器/提交失败」而被丢弃的 op。 */
+    public void recordRejected() { totalRejected.incrementAndGet(); }
 }

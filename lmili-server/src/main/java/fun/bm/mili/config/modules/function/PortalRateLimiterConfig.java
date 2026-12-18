@@ -12,26 +12,24 @@ import org.jetbrains.annotations.Nullable;
 
 @ConfigClassInfo(name = "portal_rate_limit", category = EnumConfigCategory.FUNCTION)
 public class PortalRateLimiterConfig implements IConfigModule {
-    @ConfigInfo(name = "enable", comments = "Whether or not to limit the portal rate when entity goes into portals")
+    @ConfigInfo(name = "enable", comments = "实体进入传送门时是否限制传送速率")
     @HotReloadUnsupported
     public static boolean enabled = false;
 
     @ConfigInfo(name = "maximum_portal_teleports_per_tick", comments = """
-            Decides how much portal teleportation should be handled within a tick in a single tick region,when exceed,
-            the portal teleportation will be pushed into the next tick
-            
-            Note: set to -1 to use custom expressions""")
+            决定单个 tick region 在一个 tick 内处理多少次传送门传送；超出部分将推迟到下一个 tick。
+
+            注：设为 -1 可使用自定义表达式""")
     @HotReloadUnsupported
     public static int maxPortalTeleportsPerTick = 200;
 
     @ConfigInfo(name = "maximum_portal_teleports_per_tick_expression", comments = """
-            If the fixed limit is not enough for use, you could define your own expression to dynamically limit the
-            portal rate.
-            
-            Available variables(all is of current tickregion): e (ticking_entity_count)
+            如果固定上限不够用，可以自定义表达式来动态限制传送速率。
+
+            可用变量（均取自当前 tickregion）：e (ticking_entity_count)
                                  c (ticking_chunk_count)
                                  p (player_count)
-            Example: 50 * (1 + sqrt(x/1000) + c/200 + p/5)
+            示例：50 * (1 + sqrt(x/1000) + c/200 + p/5)
             """)
     @HotReloadUnsupported
     public static String maxPortalTeleportsExpression = "50 * (1 + sqrt(e/1000) + c/200 + p/5)";

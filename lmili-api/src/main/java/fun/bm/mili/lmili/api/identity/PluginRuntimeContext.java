@@ -29,6 +29,13 @@ public final class PluginRuntimeContext {
 
     private final PluginIdentity identity;
     private final SchedulerDomain schedulerDomain;
+    /**
+     * 父插件 id（仅 ADDON；Mili start - fix）。
+     *
+     * <p>用于「父域延迟绑定」：addon 可能早于父插件启用，此时 {@link #schedulerDomain}
+     * 会实时尝试从父 ctx 解析，父到达后自动生效，而不必重建 ctx（避免丢失配额/统计）。</p>
+     */
+    private final @org.jetbrains.annotations.Nullable PluginId parentId;
     private PermissionContext permissionContext;
     private final ResourceQuota resourceQuota;
     private final ObservabilityContext observability;
@@ -39,12 +46,14 @@ public final class PluginRuntimeContext {
                                  @NotNull final PermissionContext permissionContext,
                                  @NotNull final ResourceQuota resourceQuota,
                                  @NotNull final ObservabilityContext observability,
+                                 @org.jetbrains.annotations.Nullable final PluginId parentId,
                                  @NotNull final LifecycleState initialState) {
         this.identity = Objects.requireNonNull(identity, "identity");
         this.schedulerDomain = Objects.requireNonNull(schedulerDomain, "schedulerDomain");
         this.permissionContext = Objects.requireNonNull(permissionContext, "permissionContext");
         this.resourceQuota = Objects.requireNonNull(resourceQuota, "resourceQuota");
         this.observability = Objects.requireNonNull(observability, "observability");
+        this.parentId = parentId;
         this.lifecycleState = initialState;
     }
 
@@ -93,19 +102,40 @@ public final class PluginRuntimeContext {
             default       -> ResourceQuota.denied(id);
         };
 
+        final PluginId parentId = (type == PluginType.ADDON)
+                ? identity.parentId().orElse(null)
+                : null;
+
         return new PluginRuntimeContext(
                 identity,
                 domain,
                 PermissionContext.forStatus(status),
                 quota,
                 new ObservabilityContext(),
+                parentId,
                 LifecycleState.CONTEXT_BUILDING);
     }
 
     @NotNull public PluginIdentity identity() { return identity; }
-    @NotNull public SchedulerDomain schedulerDomain() { return schedulerDomain; }
-    @NotNull public PermissionContext permissionContext() { return permissionContext; }
 
+    /**
+     * @return 该插件有效的调度域。
+     *
+     * <p>Mili start - fix: ADDON 的父域延迟绑定。addon 先于父启用时，父 ctx 尚未注册；
+     * 本方法每次读取都会尝试解析父域，父到达后立即生效（无需重建 ctx，配额/统计不丢）。
+     * 父缺失时回退到构建时的快照域。</p>
+     */
+    @NotNull public SchedulerDomain schedulerDomain() {
+        final PluginId parent = this.parentId;
+        if (parent != null) {
+            final PluginRuntimeContext parentCtx = forPluginId(parent);
+            if (parentCtx != null && parentCtx != this) {
+                return parentCtx.schedulerDomain();
+            }
+        }
+        return this.schedulerDomain;
+    }
+    @NotNull public PermissionContext permissionContext() { return permissionContext; }
     /**
      * Mili start - 提升权限等级（lmili-abi 高权限能力授权用）。
      * <p>仅允许<b>提升</b>（rank 变大）：降低请求会被忽略并记录，避免误操作导致越权回收失败。</p>
@@ -155,7 +185,7 @@ public final class PluginRuntimeContext {
     @Override
     public String toString() {
         return "PluginRuntimeContext{identity=" + identity
-                + ", scheduler=" + schedulerDomain
+                + ", scheduler=" + schedulerDomain()
                 + ", permission=" + permissionContext.level()
                 + ", quota=" + resourceQuota
                 + ", lifecycle=" + lifecycleState + "}";

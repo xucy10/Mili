@@ -24,7 +24,7 @@ import java.time.Duration;
 import java.time.LocalTime;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.concurrent.Executors;
+import fun.bm.mili.lmili.runtime.exec.ManagedExecutors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -50,11 +50,9 @@ public final class AutoUpdateHelper {
         if (reload) shutdown();
         ensureWorkingDirectories();
 
-        scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
-            final Thread thread = new Thread(task, "Mili Auto Update Scheduler");
-            thread.setDaemon(true);
-            return thread;
-        });
+        // Mili start - fix: 纳入受管执行器注册表（统一命名/daemon/关闭兜底）
+        scheduler = ManagedExecutors.schedule("auto-update", 1);
+        // Mili end
 
         if (AutoUpdateConfig.checkTimes.isEmpty()) {
             LOGGER.warn("Mili auto-update is enabled, but misc.auto_update.check_times is empty.");
@@ -89,6 +87,9 @@ public final class AutoUpdateHelper {
             scheduler.shutdownNow();
             scheduler = null;
         }
+        // Mili start - fix: 允许重新 load —— 从受管注册表注销，避免同名重复注册异常
+        ManagedExecutors.unregister("auto-update");
+        // Mili end
 
         UPDATE_RUNNING.set(false);
     }
