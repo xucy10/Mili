@@ -46,7 +46,7 @@ abstract class MockitoAgentProvider : CommandLineArgumentProvider {
 
 dependencies {
     // api dependencies are listed transitively to API consumers
-    api("com.google.guava:guava:33.6.0-jre")
+    api("com.google.guava:guava:33.7.2-jre")
     api("com.google.code.gson:gson:2.14.0")
     api("org.yaml:snakeyaml:2.2")
     api("org.joml:joml:1.10.8") {
