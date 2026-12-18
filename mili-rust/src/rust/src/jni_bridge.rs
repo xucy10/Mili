@@ -23,8 +23,18 @@ use crate::{config, entity_cull, frustum};
 // Native init
 // ============================================================================
 
+// Mili start - D3：加载成功后预热 rayon 线程池并输出版本日志
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_fun_bm_mili_rust_RustBridge_nativeInit(_env: JNIEnv, _class: JClass) {}
+pub extern "system" fn Java_fun_bm_mili_rust_RustBridge_nativeInit(_env: JNIEnv, _class: JClass) {
+    // rayon 默认懒初始化，首次并行计算会付出线程创建延迟；
+    // 此处强制预热，消除首个批量剔除的抖动。
+    rayon::broadcast(|_| {});
+    eprintln!(
+        "[mili-rust] nativeInit: rayon pool warmed (threads={})",
+        rayon::current_num_threads()
+    );
+}
+// Mili end - D3
 
 // ============================================================================
 // Entity culling — zero-copy via DirectByteBuffer

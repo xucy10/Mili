@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mili <mili@bm.fun>
+Date: Sat, 19 Dec 2026 00:30:00 +0800
+Subject: [PATCH] Mili: Bootstrap the optimization stack on the first region tick
+
+MiliOptimizations.init() 是全部 Mili 自有优化子系统（LagRemover、
+VillagerOptimizer、ChunkSystem、RegionBalancer、SmartRegionManager、
+NetworkOptimizer、TechnicalMCOptimizer）的唯一生命周期入口，但在本分支上
+没有任何调用点——整个优化栈从未运行。
+
+在 ServerLevel.tick（区域 tick 线程）调用 MiliBootstrap.ensureScheduled()：
+第一次调用把 init(MinecraftInternalPlugin.INSTANCE) 提交到全局 region 线程
+执行一次。选择区域 tick 而非 DedicatedServer 启动序列的原因：世界加载完成后
+才会开始区域 tick，此时遍历世界的子系统才能看到真实世界列表；而首次调用发生
+在某个区域线程上，初始化动作本身不能在该线程执行，故转发到全局 region 线程。
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 000000000..000000000 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -802,5 +802,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+ 
+     public void tick(BooleanSupplier haveTime, final io.papermc.paper.threadedregions.TickRegions.TickRegionData region) { // Folia - regionised ticking
++        // Mili start - optimization stack self-bootstrap
++        fun.bm.mili.MiliBootstrap.ensureScheduled();
++        // Mili end - optimization stack self-bootstrap
+         // Mili start - Global Entities Counter
+         if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {

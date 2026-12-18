@@ -129,21 +129,21 @@ tasks.register("buildRustBinariesAll") {
                 // Use vcvarsall.bat to set up MSVC environment for windows-msvc target
                 val vcvarsall = File("C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Auxiliary/Build/vcvarsall.bat")
                 if (vcvarsall.exists()) {
-                    val cmd = "call \"${vcvarsall.absolutePath}\" x64 >nul 2>&1 && $cargoCmd $subcommand --release --lib --target $target"
+                    val cmd = "call \"${vcvarsall.absolutePath}\" x64 >nul 2>&1 && $cargoCmd $subcommand --release --lib --bin rustd --target $target"
                     ProcessBuilder("cmd", "/c", cmd).apply {
                         redirectErrorStream(true)
                         directory(rustSrcDir)
                         environment()["CARGO_TARGET_DIR"] = cargoTargetDir.absolutePath
                     }
                 } else {
-                    ProcessBuilder(cargoCmd, subcommand, "--release", "--lib", "--target", target).apply {
+                    ProcessBuilder(cargoCmd, subcommand, "--release", "--lib", "--bin", "rustd", "--target", target).apply {
                         redirectErrorStream(true)
                         directory(rustSrcDir)
                         environment()["CARGO_TARGET_DIR"] = cargoTargetDir.absolutePath
                     }
                 }
             } else {
-                ProcessBuilder(cargoCmd, subcommand, "--release", "--lib", "--target", target).apply {
+                ProcessBuilder(cargoCmd, subcommand, "--release", "--lib", "--bin", "rustd", "--target", target).apply {
                     redirectErrorStream(true)
                     directory(rustSrcDir)
                     environment()["CARGO_TARGET_DIR"] = cargoTargetDir.absolutePath
@@ -216,6 +216,28 @@ tasks.register("stageRustBinary") {
             hostLib.copyTo(hostStaged, overwrite = true)
             logger.lifecycle("Staged host fallback: ${hostStaged.name} (${hostLib.length()} bytes)")
         }
+
+        // Mili start - stage rustd daemon binaries（RustRuntime.extractRustdBinary 从 /rust/rustd/ 读取）
+        val rustdStageDir = File(rustBuildDir, "rustd")
+        rustdStageDir.mkdirs()
+        val rustdBinaries = mapOf(
+            "x86_64-pc-windows-gnu" to "rustd-x86_64-pc-windows-gnu.exe",
+            "x86_64-unknown-linux-gnu" to "rustd-x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu" to "rustd-aarch64-unknown-linux-gnu",
+            "x86_64-apple-darwin" to "rustd-x86_64-apple-darwin",
+            "aarch64-apple-darwin" to "rustd-aarch64-apple-darwin"
+        )
+        for ((target, stagedName) in rustdBinaries) {
+            val binName = if (target.startsWith("x86_64-pc-windows")) "rustd.exe" else "rustd"
+            val built = File(cargoTargetDir, "$target/release/$binName")
+            if (built.isFile) {
+                built.copyTo(File(rustdStageDir, stagedName), overwrite = true)
+                logger.lifecycle("Staged rustd: $stagedName (${built.length()} bytes)")
+            } else {
+                logger.lifecycle("Skipping rustd for $target (not built)")
+            }
+        }
+        // Mili end - stage rustd daemon binaries
     }
 }
 

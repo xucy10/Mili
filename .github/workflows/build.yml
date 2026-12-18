@@ -78,6 +78,37 @@ jobs:
           distribution: zulu
           java-version: 25
 
+      # Launcher jar: Riceear (the maintained Hyacinthusclip fork) is referenced by
+      # mili-server/build.gradle.kts.patch as files(libs/riceear.jar), which Gradle
+      # resolves at configuration time — so it must exist before the first gradlew run.
+      - name: Download Riceear (Hyacinthusclip fork)
+        run: |
+          mkdir -p libs
+          # Anchored + first-match on purpose: gradle.properties comments may
+          # legitimately mention these property names, and an unanchored grep
+          # once folded a comment into CLIP_VERSION -> multiline URL -> curl
+          # exit 3 (bad/illegal URL format).
+          CLIP_VERSION=$(grep '^clipVersion=' gradle.properties | head -n1 | cut -d= -f2-)
+          RICEEAR_SHA256=$(grep '^riceearSha256=' gradle.properties | head -n1 | cut -d= -f2-)
+          echo "Downloading riceear v${CLIP_VERSION}"
+          curl -sL --retry 3 "https://github.com/xucy10/Hyacinthusclip/releases/download/v${CLIP_VERSION}/riceear-${CLIP_VERSION}.jar" -o libs/riceear.jar
+          if [ ! -s libs/riceear.jar ]; then
+            echo "ERROR: Failed to download riceear jar"
+            exit 1
+          fi
+          # The v3.0.18 tag shipped two different binaries under two asset names:
+          # hyacinthusclip-3.0.18.jar (2026-09-13, pre-2741279f0, resolves library
+          # patch data against the vanilla bundler and crashes first launches with
+          # NoSuchFileException - see issue #30) and riceear-3.0.18.jar
+          # (2026-09-14, fixed). Pin the exact binary so a re-upload or asset-name
+          # change cannot silently regress the launcher.
+          if [ -n "$RICEEAR_SHA256" ]; then
+            echo "$RICEEAR_SHA256  libs/riceear.jar" | sha256sum -c -
+          else
+            echo "WARN: riceearSha256 not set in gradle.properties - skipping launcher integrity check"
+          fi
+          ls -la libs/riceear.jar
+
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:

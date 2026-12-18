@@ -20,7 +20,8 @@ val paperMavenPublicUrl = "https://repo.papermc.io/repository/maven-public/"
 
 dependencies {
     mache("io.papermc:mache:26.1.2+build.1")
-    morninggloryclip("fun.bm:morninggloryclip:${providers.gradleProperty("clipVersion").get()}")
+    // Mili - use the Riceear launcher (Hyacinthusclip fork) from libs/ instead of the remote clip artifact
+    morninggloryclip(files(rootProject.layout.projectDirectory.file("libs/riceear.jar")))
 }
 
 paperweight {

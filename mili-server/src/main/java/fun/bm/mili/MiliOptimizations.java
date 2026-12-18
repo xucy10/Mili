@@ -29,38 +29,58 @@ public final class MiliOptimizations {
 
     public static void init(Plugin plugin) {
         // 核心延迟缓解
-        LagRemover.init(plugin);
+        initModule("LagRemover", () -> LagRemover.init(plugin));
 
         // 村民优化
         if (VillagerOptimizerConfig.enabled) {
-            VillagerOptimizer.init(plugin);
+            initModule("VillagerOptimizer", () -> VillagerOptimizer.init(plugin));
         }
 
         // 区块系统
         if (ChunkSystemConfig.enabled) {
-            MiliChunkSystem.init(plugin);
+            initModule("MiliChunkSystem", () -> MiliChunkSystem.init(plugin));
         }
+
+        // Mili start - 跨区事件分发器：只要配置启用就必须启动，否则 submit 的事件
+        // 只进不出（inboundQueue 无界）。不依赖 Rust 运行时是否启用。
+        if (fun.bm.mili.config.modules.experiment.CrossRegionHelperConfig.enabled) {
+            initModule("CrossRegionHelper", fun.bm.mili.utils.CrossRegionHelper::init);
+        }
+        // Mili end
 
         // 区域管理
         if (RegionBalancerConfig.enabled || ChunkSystemConfig.enabled) {
-            ChunkRegionBridge.init();
+            initModule("ChunkRegionBridge", ChunkRegionBridge::init);
         }
         if (RegionBalancerConfig.enabled) {
-            RegionBalancer.init();
-            SmartRegionManager.init();
+            initModule("RegionBalancer", RegionBalancer::init);
+            initModule("SmartRegionManager", SmartRegionManager::init);
         }
 
         // 网络优化
         if (NetworkOptimizerConfig.enabled) {
-            NetworkOptimizer.init();
+            initModule("NetworkOptimizer", NetworkOptimizer::init);
         }
 
         // 生电优化
         if (TechnicalMCOptimizerConfig.enabled) {
-            TechnicalMCOptimizer.init();
+            initModule("TechnicalMCOptimizer", TechnicalMCOptimizer::init);
         }
 
+        // Mili start - fix: 单个子系统初始化失败不得中断其余子系统（否则一个模块抛异常
+        // 就会让整个优化栈静默不生效）。失败只 WARN，最后一行初始化日志必然可达。
         LOGGER.info("[Mili] Optimizations initialized (v3.1)");
+        // Mili end
+    }
+
+    /** 逐模块隔离初始化：捕获 Throwable（含 Error），失败记 WARN 后继续。 */
+    private static void initModule(String name, Runnable action) {
+        try {
+            action.run();
+        } catch (Throwable t) {
+            LOGGER.log(java.util.logging.Level.WARNING,
+                    "[Mili] Optimization module failed to initialize: " + name, t);
+        }
     }
 
     public static void shutdown() {

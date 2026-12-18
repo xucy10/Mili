@@ -120,7 +120,9 @@ public final class LagRemover {
             }
         }.runTaskTimer(activePlugin, 1200L, 1200L);
 
-        activePlugin.getLogger().info("[Mili] LagRemover initialized");
+        // Mili start - fix: 不再依赖桩插件 logger（其 getServer() 曾抛异常导致初始化失败）
+        java.util.logging.Logger.getLogger("Mili").info("[Mili] LagRemover initialized");
+        // Mili end
     }
 
     private void unloadEmptyChunks() {

@@ -100,8 +100,8 @@ public final class VillagerOptimizer implements Listener {
         // (setAware / potion effect / PDC), which must happen on the region thread owning the
         // villager. The scan itself is a read, but every registration is dispatched per entity.
         // MiliOptimizations.init() now self-bootstraps from the first region tick (see
-        // FoliaSchedulerAdapter#isRunning), i.e. after world load, so this scan does see the
-        // worlds; ChunkLoadEvent remains the path for chunks that load later.
+        // MiliBootstrap#ensureScheduled, wired by patch 0128), i.e. after world load, so this
+        // scan does see the worlds; ChunkLoadEvent remains the path for chunks that load later.
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntities()) {
                 if (entity instanceof Villager villager) {
@@ -124,7 +124,9 @@ public final class VillagerOptimizer implements Listener {
         }, 5L, 5L);
         // Mili end
 
-        activePlugin.getLogger().info("[Mili] VillagerOptimizer initialized");
+        // Mili start - fix: 不再依赖桩插件 logger（其 getServer() 曾抛异常导致初始化失败）
+        java.util.logging.Logger.getLogger("Mili").info("[Mili] VillagerOptimizer initialized");
+        // Mili end
     }
 
     // Mili start - fix: Folia migration helper — run a villager mutation on the region thread

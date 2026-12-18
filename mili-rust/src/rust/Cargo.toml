@@ -8,12 +8,22 @@ name = "mili_optimizer"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
+# rustd：Mili 常驻子进程守护进程（后台任务通道，崩溃隔离）。
+# gradle 的 buildRustBinariesAll 追加 `--bin rustd`，stageRustBinary 将产物
+# staged 到 build/rust/rustd/ 并以平台后缀命名（见 RustRuntime.extractRustdBinary）。
+[[bin]]
+name = "rustd"
+path = "src/bin/rustd/main.rs"
+
 [dependencies]
 rayon = "1.12"
 jni = { version = "0.21", features = ["invocation"] }
 toml_edit = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 外部动态库扩展（C ABI v1）加载；仅 dlopen/dlsym 绑定
+# 与 crate-type 的 cdylib 输出互不冲突（bin 目标不受 lib crate-type 影响）。
+libloading = "0.8"
 
 [dev-dependencies]
 

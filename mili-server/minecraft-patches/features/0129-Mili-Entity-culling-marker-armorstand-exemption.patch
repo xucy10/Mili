@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mili <mili@bm.fun>
+Date: Sat, 19 Dec 2026 00:35:00 +0800
+Subject: [PATCH] Mili: Exempt marker armor stands from batch raytracking culling
+
+0122（批量剔除接入 Rust 路径）把 collect 条件从实体剔除器迁到 ChunkMap，
+但遗漏了 RayTrackingEntityTrackerConfig.skipMarkerArmorStands 判断：
+marker 盔甲架会被当作可剔除实体参与批量剔除，行为与配置意图相反。
+
+与 ver/1.21.11 的 D4 修复保持一致：marker 盔甲架不进入批量剔除集合。
+（同批的 resetCulledFlags 冻结修复已在 0122 中落地，此处不重复。）
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 000000000..000000000 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1069,6 +1069,11 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             if (fun.bm.mili.config.modules.experiment.RayTrackingEntityTrackerConfig.enabled
+                 && !tracker.seenBy.isEmpty()
+                 && entity instanceof dev.tr7zw.entityculling.versionless.access.Cullable cullable) {
+                 // Check if entity should be force-visible
+-                if (!cullable.isForcedVisible() && !entity.isCurrentlyGlowing() && !entity.getType().skipRaytracningCheck) {
++                if (!cullable.isForcedVisible() && !entity.isCurrentlyGlowing() && !entity.getType().skipRaytracningCheck
++                    // Mili start - marker armor stand exemption
++                    && !(entity instanceof net.minecraft.world.entity.decoration.ArmorStand armorStand
++                         && armorStand.isMarker() && fun.bm.mili.config.modules.experiment.RayTrackingEntityTrackerConfig.skipMarkerArmorStands)
++                    // Mili end - marker armor stand exemption
++                    ) {
+                     for (final ServerPlayerConnection conn : tracker.seenBy) {

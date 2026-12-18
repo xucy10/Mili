@@ -56,6 +56,13 @@ public final class RustBridge {
                     Files.copy(is, dst, StandardCopyOption.REPLACE_EXISTING);
                     System.load(dst.toAbsolutePath().toString());
                     loaded = true;
+                    // Mili start - D3：加载成功后预热 rayon 线程池（nativeInit）
+                    try {
+                        nativeInit();
+                    } catch (UnsatisfiedLinkError e) {
+                        // nativeInit 缺失不致命（旧版库可能无此导出）
+                    }
+                    // Mili end - D3
                     return;
                 } catch (UnsatisfiedLinkError e) {
                     lastError = e;

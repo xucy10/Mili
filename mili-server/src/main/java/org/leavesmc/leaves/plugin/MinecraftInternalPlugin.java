@@ -109,7 +109,10 @@ public class MinecraftInternalPlugin extends PluginBase {
 
     @Override
     public Server getServer() {
-        throw new UnsupportedOperationException("Not supported.");
+        // Mili start - fix: PluginLogger 构造依赖 getServer()，桩插件抛出异常会让
+        // LagRemover/VillagerOptimizer 的日志调用失败并拖垮整个优化栈初始化。
+        return org.bukkit.Bukkit.getServer();
+        // Mili end
     }
 
     @Override
