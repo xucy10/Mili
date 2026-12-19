@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sat, 19 Dec 2026 02:40:00 +0800
+Subject: [PATCH] Mili: cast global tick to LMiliGlobalRegionScheduler
+
+CraftServer 由 99-wire-lmili-schedulers 接线为 LMiliGlobalRegionScheduler /
+LMiliRegionScheduler / LMiliAsyncScheduler。全局 tick 仍强转 FoliaGlobalRegionScheduler，
+而 LMiliGlobalRegionScheduler 只实现 GlobalRegionScheduler（非 Folia 子类），
+运行期首个 global tick 即抛 ClassCastException 导致停机。此处对齐 CraftServer 接线。
+
+---
+
+diff --git a/io/papermc/paper/threadedregions/RegionizedServer.java b/io/papermc/paper/threadedregions/RegionizedServer.java
+--- a/io/papermc/paper/threadedregions/RegionizedServer.java
++++ b/io/papermc/paper/threadedregions/RegionizedServer.java
+@@ -268,7 +268,7 @@
+         io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.DIALOG_CLICK_MANAGER.handleQueue((int)this.tickCount); // Paper // Folia - region threading - moved to global tick
+ 
+         // scheduler
+-        ((FoliaGlobalRegionScheduler)Bukkit.getGlobalRegionScheduler()).tick(); // Mili - revert to upstream scheduler impl: LMiliGlobalRegionScheduler was never wired into Bukkit API, cast would cause ClassCastException in global tick
++        ((io.papermc.paper.threadedregions.scheduler.LMiliGlobalRegionScheduler)Bukkit.getGlobalRegionScheduler()).tick(); // Mili - match the CraftServer LMili wiring (99-wire-lmili-schedulers); casting to FoliaGlobalRegionScheduler breaks with ClassCastException because LMiliGlobalRegionScheduler only implements GlobalRegionScheduler
+ 
+         // clock tick
+         this.tickClocks();
