@@ -832,9 +832,17 @@ public final class PluginIdCommand extends RootNode {
             final List<File> sorted = new ArrayList<>(files);
             sorted.sort(java.util.Comparator.comparing(f -> f.getName().toLowerCase(java.util.Locale.ENGLISH)));
             int loaded = 0;
+            final org.bukkit.plugin.PluginManager pm = org.bukkit.Bukkit.getPluginManager();
             for (final File jar : sorted) {
                 final String base = baseNameOf(jar);
-                final Plugin plugin = org.bukkit.Bukkit.getPluginManager().getPlugin(base);
+                // Mili start - fix: 文件名与 Bukkit 插件名常常不等（改名/带版本号/连字符，
+                // 如 craft-engine-lmili-plugin-26.11.jar vs CraftEngine），仅按基名精确查
+                // 会把已加载插件误报成 not_loaded。精确查失败时按归一化名称兜底匹配。
+                Plugin plugin = pm.getPlugin(base);
+                if (plugin == null) {
+                    plugin = matchLoadedByFileName(pm, jar.getName());
+                }
+                // Mili end
                 if (plugin != null) {
                     loaded++;
                     sender.sendMessage(Component.text("  " + base, NamedTextColor.WHITE)
@@ -856,6 +864,31 @@ public final class PluginIdCommand extends RootNode {
                     I18nManager.get("pluginid.scan.summary", sorted.size(), loaded), NamedTextColor.GRAY));
             return true;
         }
+
+        /**
+         * Mili start - fix: 按归一化文件名兜底匹配已加载插件。
+         *
+         * <p>只保留字母数字并忽略大小写，容忍 {@code CraftEngine-26.11.jar} ↔ {@code CraftEngine}、
+         * {@code craft-engine-lmili-plugin-26.11.jar} ↔ {@code CraftEngine} 这类改名/版本号写法。
+         * 仅当插件名是文件名归一化结果的子串时命中，避免短名误配长文件。</p>
+         */
+        private static Plugin matchLoadedByFileName(@NotNull final org.bukkit.plugin.PluginManager pm,
+                                                    @NotNull final String fileName) {
+            final String normalizedFile = normalizeForMatch(fileName);
+            if (normalizedFile.isEmpty()) return null;
+            for (final Plugin plugin : pm.getPlugins()) {
+                final String normalizedName = normalizeForMatch(plugin.getName());
+                if (!normalizedName.isEmpty() && normalizedFile.contains(normalizedName)) {
+                    return plugin;
+                }
+            }
+            return null;
+        }
+
+        private static String normalizeForMatch(@NotNull final String value) {
+            return value.toLowerCase(java.util.Locale.ENGLISH).replaceAll("[^a-z0-9]", "");
+        }
+        // Mili end
     }
 
     /**

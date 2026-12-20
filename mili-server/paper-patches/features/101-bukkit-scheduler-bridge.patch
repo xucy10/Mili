@@ -1,0 +1,233 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sat, 19 Dec 2026 12:40:00 +0800
+Subject: [PATCH] Mili: wire CraftScheduler legacy APIs into BukkitSchedulerBridge
+
+LMili 把 CraftScheduler.handle/cancelTask/cancelTasks 与全部 BukkitRunnable 形参重载桥接到
+自有调度体系（BukkitSchedulerBridge/PluginSchedulerBridge），但 Mili 构建未包含 LMili 的
+paper-server 文件补丁，导致 Folia 基线的 handle() 无条件抛 UnsupportedOperationException：
+spark 周期任务、Catalyst 探针、AutoSchedulerCapture 注册、插件启用期的命令注册等
+全部 runTask*/runTaskTimer*/callSyncMethod 调用失败。此处按 LMili 上游实现补齐接线。
+
+---
+
+--- a/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/src/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -269,43 +269,15 @@
+             this.asyncScheduler.cancelTask(taskId);
+         }
+         // Paper end
+-        CraftTask task = this.runners.get(taskId);
++        // Mili start - fix: 取消必须同时作用于 LMili 侧句柄，否则底层调度仍会继续触发。
++        // Paper 原本会再向主线程投递一个"清理任务"去移除 pending/temp 中的条目，
++        // 但桥接后这些结构不再被消费（区域模型下没有主线程），故直接清理 runners。
++        CraftTask task = this.runners.remove(taskId);
+         if (task != null) {
+             task.cancel0();
+         }
+-        task = new CraftTask(
+-                new Runnable() {
+-                    @Override
+-                    public void run() {
+-                        if (!this.check(CraftScheduler.this.temp)) {
+-                            this.check(CraftScheduler.this.pending);
+-                        }
+-                    }
+-                    private boolean check(final Iterable<CraftTask> collection) {
+-                        final Iterator<CraftTask> tasks = collection.iterator();
+-                        while (tasks.hasNext()) {
+-                            final CraftTask task = tasks.next();
+-                            if (task.getTaskId() == taskId) {
+-                                task.cancel0();
+-                                tasks.remove();
+-                                if (task.isSync()) {
+-                                    CraftScheduler.this.runners.remove(taskId);
+-                                }
+-                                return true;
+-                            }
+-                        }
+-                        return false;
+-                    }
+-                });
+-        this.handle(task, 0L);
+-        for (CraftTask taskPending = this.head.getNext(); taskPending != null; taskPending = taskPending.getNext()) {
+-            if (taskPending == task) {
+-                return;
+-            }
+-            if (taskPending.getTaskId() == taskId) {
+-                taskPending.cancel0();
+-            }
+-        }
++        fun.bm.mili.lmili.thread.scheduler.BukkitSchedulerBridge.cancel(taskId);
++        // Mili end
+     }
+ 
+     @Override
+@@ -316,41 +288,16 @@
+             this.asyncScheduler.cancelTasks(plugin);
+         }
+         // Paper end
+-        final CraftTask task = new CraftTask(
+-                new Runnable() {
+-                    @Override
+-                    public void run() {
+-                        this.check(CraftScheduler.this.pending);
+-                        this.check(CraftScheduler.this.temp);
+-                    }
+-                    void check(final Iterable<CraftTask> collection) {
+-                        final Iterator<CraftTask> tasks = collection.iterator();
+-                        while (tasks.hasNext()) {
+-                            final CraftTask task = tasks.next();
+-                            if (task.getOwner().equals(plugin)) {
+-                                task.cancel0();
+-                                tasks.remove();
+-                                if (task.isSync()) {
+-                                    CraftScheduler.this.runners.remove(task.getTaskId());
+-                                }
+-                            }
+-                        }
+-                    }
+-                });
+-        this.handle(task, 0L);
+-        for (CraftTask taskPending = this.head.getNext(); taskPending != null; taskPending = taskPending.getNext()) {
+-            if (taskPending == task) {
+-                break;
+-            }
+-            if (taskPending.getTaskId() != -1 && taskPending.getOwner().equals(plugin)) {
+-                taskPending.cancel0();
+-            }
+-        }
+-        for (CraftTask runner : this.runners.values()) {
++        // Mili start - fix: pending/temp/head-tail 链表已由 LMili 桥接废弃（区域模型下
++        // 没有主线程消费它们），这里只需清理 runners 视图并取消 LMili 侧句柄。
++        for (final CraftTask runner : this.runners.values()) {
+             if (runner.getOwner().equals(plugin)) {
+                 runner.cancel0();
+-            }
+-        }
++                this.runners.remove(runner.getTaskId());
++                fun.bm.mili.lmili.thread.scheduler.BukkitSchedulerBridge.cancel(runner.getTaskId());
++            }
++        }
++        // Mili end
+     }
+ 
+     @Override
+@@ -514,23 +461,23 @@
+     }
+ 
+     protected CraftTask handle(final CraftTask task, final long delay) { // Paper
+-        if (true) throw new UnsupportedOperationException(); // Folia - region threading
+-        // Paper start
+-        if (!this.isAsyncScheduler && !task.isSync()) {
+-            this.asyncScheduler.handle(task, delay);
+-            return task;
+-        }
+-        // Paper end
+-        task.setNextRun(this.currentTick + delay);
+-        this.addTask(task);
++        // Mili start - fix: Folia 把整个遗留全局调度器改成无条件抛异常（"region threading"），
++        // 导致 runTask*/runTaskTimer*/callSyncMethod 全部失效。LMili 不再重建 Paper 的
++        // pending 链表 + 主线程心跳（区域模型下没有主线程），而是把任务交给自有调度设施：
++        // 同步任务落在全局 tick 线程（RegionizedServer#addTask），异步任务走 LMili worker，
++        // 两者都经 PluginSchedulerBridge 获得 owner 准入、配额与可取消句柄。详见桥接类注释。
++        this.runners.put(task.getTaskId(), task);
++        fun.bm.mili.lmili.thread.scheduler.BukkitSchedulerBridge.dispatch(
++                this, task, delay, task.getPeriod());
+         return task;
++        // Mili end
+     }
+ 
+     /**
+      * Mili start - fix: 桥接后任务由 LMili 调度执行，区域模型下没有 heartbeat 来清理
+      * {@code runners} 视图；若只注册不注销，{@link #getPendingTasks()}、
+      * {@link #isQueued(int)} 会误报且条目持续累积（每次 runTask 一条）。任务终结
+-     * （自然完成/链终止/提交被拒）时由 BukkitSchedulerBridge 调用此方法。
++     * （自然完成/链终止/提交被拒）时由桥接调用此方法。
+      */
+     public final void miliUnregisterRunner(final int taskId) {
+         if (taskId > 0) {
+@@ -597,55 +544,74 @@
+     @Deprecated
+     @Override
+     public int scheduleSyncDelayedTask(Plugin plugin, BukkitRunnable task, long delay) {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTaskLater(Plugin, long)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.scheduleSyncDelayedTask(plugin, (Runnable) task, delay);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public int scheduleSyncDelayedTask(Plugin plugin, BukkitRunnable task) {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTask(Plugin)");
++        // Mili start - fix: Folia 弃用了全部 BukkitRunnable 形参重载（插件仍可调用），
++        // 委托给等价的 Runnable 入口即可，语义完全一致。
++        return this.scheduleSyncDelayedTask(plugin, (Runnable) task);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public int scheduleSyncRepeatingTask(Plugin plugin, BukkitRunnable task, long delay, long period) {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTaskTimer(Plugin, long, long)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.scheduleSyncRepeatingTask(plugin, (Runnable) task, delay, period);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public BukkitTask runTask(Plugin plugin, BukkitRunnable task) throws IllegalArgumentException {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTask(Plugin)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.runTask(plugin, (Runnable) task);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public BukkitTask runTaskAsynchronously(Plugin plugin, BukkitRunnable task) throws IllegalArgumentException {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTaskAsynchronously(Plugin)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.runTaskAsynchronously(plugin, (Runnable) task);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public BukkitTask runTaskLater(Plugin plugin, BukkitRunnable task, long delay) throws IllegalArgumentException {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTaskLater(Plugin, long)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.runTaskLater(plugin, (Runnable) task, delay);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public BukkitTask runTaskLaterAsynchronously(Plugin plugin, BukkitRunnable task, long delay) throws IllegalArgumentException {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTaskLaterAsynchronously(Plugin, long)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.runTaskLaterAsynchronously(plugin, (Runnable) task, delay);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public BukkitTask runTaskTimer(Plugin plugin, BukkitRunnable task, long delay, long period) throws IllegalArgumentException {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTaskTimer(Plugin, long, long)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.runTaskTimer(plugin, (Runnable) task, delay, period);
++        // Mili end
+     }
+ 
+     @Deprecated
+     @Override
+     public BukkitTask runTaskTimerAsynchronously(Plugin plugin, BukkitRunnable task, long delay, long period) throws IllegalArgumentException {
+-        throw new UnsupportedOperationException("Use BukkitRunnable#runTaskTimerAsynchronously(Plugin, long, long)");
++        // Mili start - fix: 同上，委托给 Runnable 版本
++        return this.runTaskTimerAsynchronously(plugin, (Runnable) task, delay, period);
++        // Mili end
+     }
+ 
+     // Paper start - add getMainThreadExecutor
