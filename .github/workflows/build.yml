@@ -90,6 +90,14 @@ jobs:
             mili-server/minecraft-patches/features \
             mili-server/paper-patches/features
 
+      # A patchesDir that no longer exists is silently skipped by paperweight
+      # ("Applied 0 patches"), so a moved/renamed patch set breaks the build
+      # without failing it. Fail loudly here instead.
+      - name: Validate build references
+        run: |
+          set -eux
+          python3 scripts/check_build_refs.py .
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -242,6 +250,11 @@ jobs:
 
       - name: Apply All Patches
         run: ./gradlew applyAllPatches --no-configuration-cache
+
+      # Mili's own unit tests live in mili-server/src/test/java (executor/farm/misc).
+      # They are scoped with --tests so the Paper upstream TestSuites are not dragged in.
+      - name: Run Mili unit tests
+        run: ./gradlew :mili-server:test --tests "fun.bm.mili.*" --no-configuration-cache
 
       # The patch wiring is subtle: the fork's own "minecraft" patchDir applies
       # mili-server/minecraft-patches and the results land in mili-server/src/minecraft/java.

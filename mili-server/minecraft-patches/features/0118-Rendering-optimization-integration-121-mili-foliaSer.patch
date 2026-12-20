@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Mili <mili@bm.fun>
+From: xucy10 <someonm20141923@outlook.com>
 Date: Tue, 11 Aug 2026 22:08:19 +0800
 Subject: [PATCH] Rendering optimization integration 121 mili foliaServer File
  Patches
@@ -16,7 +16,7 @@ index 377c5c5d51f23c9b20660fa2c5194a74ddac45b3..8214d0684d1eca4f94db4cbc87b9662a
 +        // Mili start - dynamic view distance manager tick
 +        if (region != null && io.papermc.paper.threadedregions.RegionizedServer.getCurrentTick() % 20 == 0) {
 +            try {
-+                fun.bm.mili.utils.DynamicViewDistanceManager.tick();
++                fun.bm.mili.region.DynamicViewDistanceManager.tick();
 +            } catch (Exception e) {
 +                LOGGER.warn("Dynamic view distance manager tick failed", e);
 +            }
@@ -120,7 +120,7 @@ index 010180899d69d0457dcc9feee4f1c062c5354995..e8c02d10901514da1fb2019218a7cc2d
          this.keepAlive = cookie.keepAlive();
          // Paper end
 +        this.lastKeepAliveResponse = this.keepAlive.lastKeepAliveTx; // Mili - async keepalive
-+        fun.bm.mili.utils.AsyncKeepaliveManager.register(this); // Mili - async keepalive
++        fun.bm.mili.network.AsyncKeepaliveManager.register(this); // Mili - async keepalive
      }
  
      // Paper start - configuration phase API

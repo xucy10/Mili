@@ -13,7 +13,7 @@ import fun.bm.mili.config.modules.function.FakeplayerConfig;
 import fun.bm.mili.config.modules.function.LanguageConfig;
 import fun.bm.mili.config.modules.function.WoolHopperCounterConfig;
 import fun.bm.mili.protocol.CarpetLoggerProtocol;
-import me.earthme.luminol.config.modules.optimizations.OptimizedDragonRespawnConfig;
+import fun.bm.mili.config.modules.optimizations.OptimizedDragonRespawnConfig;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.crafting.RecipeManager;
 import org.leavesmc.leaves.bot.ServerBot;

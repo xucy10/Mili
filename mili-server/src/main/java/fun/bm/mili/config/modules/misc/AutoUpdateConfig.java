@@ -1,29 +1,57 @@
 package fun.bm.mili.config.modules.misc;
 
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.rust.TomlConfigData;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.config.flags.DoNotLoad;
+import fun.bm.mili.enums.EnumConfigCategory;
+import fun.bm.mili.misc.AutoUpdateHelper;
+import org.jetbrains.annotations.Nullable;
 
-/*
- * This file is only for showing auto update config.
- * The function is implemented in luminol-server and not provide any function.
- * Please use luminol-server's auto update config.
- */
+import java.util.List;
+import java.util.Set;
+
 @ConfigClassInfo(
         category = EnumConfigCategory.MISC,
         name = "auto_update",
         comments = """
-                定时检查 GitHub Releases 是否有新版本 jar。
-                下载文件暂存于 auto_update/mili 并写入 auto_update/core.path，
-                Riceear 可在下次重启时使用。
-                
-                注意：完整配置选项应在 luminol 配置系统 >> misc >> auto_update 中编辑"""
+                Checks GitHub Releases for newer Luminol jars on a schedule.
+                Downloads are staged under auto_update/luminol and written to auto_update/core.path,
+                which Riceear can consume on the next restart.
+                If target_jar_path is set, Luminol will also try to replace that launcher jar directly."""
 )
 public class AutoUpdateConfig implements IConfigModule {
-    @ConfigInfo(name = "enabled", comments = """
-            服务器是否自动检查更新。
-            你可以通过编辑此配置来启用它，因为它们都控制同一功能。
-            其中任意一个启用，完整功能即会启用。""")
+    @ConfigInfo(name = "enabled", comments = "Whether Luminol should check for updates automatically.")
     public static boolean enabled = false;
+
+    @ConfigInfo(name = "check_times", comments = "List of daily check times in HH:mm, based on the server's local time zone.")
+    public static List<String> checkTimes = List.of("06:00");
+
+    @ConfigInfo(name = "allow_prerelease", comments = "Whether prerelease GitHub releases are allowed when selecting an update.")
+    public static boolean allowPrerelease = false;
+
+    @ConfigInfo(name = "target_jar_path", comments = """
+            Optional launcher jar path to replace after a successful download.
+            Leave this blank to keep the downloaded jar staged in auto_update/luminol
+            and let Riceear switch to it through auto_update/core.path on restart.""")
+    public static String targetJarPath = "";
+
+    @DoNotLoad
+    public AutoUpdateHelper instance = null;
+
+    @Override
+    public void onLoaded(TomlConfigData configInstance, @Nullable Set<Exception> exs) {
+        if (enabled) {
+            if (instance == null) {
+                instance = new AutoUpdateHelper();
+            }
+            instance.load(false);
+        }
+    }
+
+    @Override
+    public void onUnloaded(TomlConfigData configInstance) {
+        if (instance != null) instance.shutdown();
+    }
 }

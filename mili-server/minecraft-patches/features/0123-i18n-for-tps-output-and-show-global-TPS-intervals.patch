@@ -13,7 +13,7 @@ index 74e2b09b0e0927ab556630c4ccb2ea985de23d5c..dbfafc4d399c75c7e217989de0e16035
  import org.jetbrains.annotations.NotNull;
  // Luminol end
 +// Mili start - i18n for /tps output
-+import fun.bm.mili.utils.MiliI18n;
++import fun.bm.mili.misc.MiliI18n;
 +// Mili end
  
  public final class CommandServerHealth extends Command {

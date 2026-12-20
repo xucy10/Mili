@@ -1,12 +1,12 @@
 package fun.bm.mili.config.modules.function;
 
 import fun.bm.mili.rust.TomlConfigData;
-import fun.bm.mili.utils.RandomProfilePool;
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.config.flags.HotReloadUnsupported;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.player.RandomProfilePool;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.config.flags.HotReloadUnsupported;
+import fun.bm.mili.enums.EnumConfigCategory;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;

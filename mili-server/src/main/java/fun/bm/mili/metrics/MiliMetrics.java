@@ -1,6 +1,7 @@
 package fun.bm.mili.metrics;
 
 import fun.bm.mili.config.modules.misc.BStatsConfig;
+import fun.bm.mili.executor.MiliExecutor;
 import org.bukkit.Bukkit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,8 +10,6 @@ import java.io.File;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -21,7 +20,6 @@ public class MiliMetrics {
     // Mili start - fix: use AtomicBoolean to prevent check-then-act race in start()
     private static final java.util.concurrent.atomic.AtomicBoolean enabled = new java.util.concurrent.atomic.AtomicBoolean(false);
     // Mili end
-    private static ScheduledExecutorService scheduler;
 
     public static void init(int defaultPluginId) {
         if (defaultPluginId <= 0) return;
@@ -42,13 +40,9 @@ public class MiliMetrics {
         if (!enabled.compareAndSet(false, true)) return;
         // Mili end
 
-        scheduler = Executors.newScheduledThreadPool(1, r -> {
-            Thread t = new Thread(r, "MiliMetrics");
-            t.setDaemon(true);
-            return t;
-        });
-
-        scheduler.scheduleWithFixedDelay(() -> {
+        // Unified executor: the 30-minute submission cadence now lives on
+        // MiliExecutor.scheduled() instead of a private single-thread pool; shutdown is centralised.
+        MiliExecutor.scheduled().scheduleWithFixedDelay(() -> {
             try {
                 sendMetrics(pluginId);
             // Mili start - fix: catch Throwable instead of Exception to handle Errors
@@ -153,10 +147,8 @@ public class MiliMetrics {
     }
 
     public static void shutdown() {
-        if (scheduler != null) {
-            scheduler.shutdownNow();
-            scheduler = null;
-        }
+        // The submitter lives on the shared MiliExecutor.scheduled() pool, which is drained by
+        // MiliExecutor.shutdownAll(); only our own state is reset here.
         // Mili start - fix: use AtomicBoolean set
         enabled.set(false);
         // Mili end

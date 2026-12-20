@@ -27,7 +27,7 @@ import io.papermc.paper.plugin.loader.PluginLoader;
 import io.papermc.paper.plugin.provider.type.PluginTypeFactory;
 import io.papermc.paper.plugin.provider.type.paper.PaperPluginParent;
 import io.papermc.paper.plugin.provider.util.ProviderUtil;
-import me.earthme.luminol.config.modules.unsupported.DisableCheckForFoliaSupported;
+import fun.bm.mili.config.modules.unsupported.DisableCheckForFoliaSupported;
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import org.jetbrains.annotations.NotNull;
 import org.leavesmc.leaves.plugin.provider.configuration.LeavesPluginMeta;

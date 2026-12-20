@@ -2,7 +2,27 @@ package fun.bm.mili.command;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import fun.bm.mili.chunk.MiliChunkSystem;
-import fun.bm.mili.utils.*;
+import fun.bm.mili.config.modules.function.TechnicalSurvivalModeConfig;
+import fun.bm.mili.farm.FarmToggles;
+import fun.bm.mili.chunk.ChunkDeltaCompressor;
+import fun.bm.mili.entity.AsyncPathfinder;
+import fun.bm.mili.entity.EntityDensityTracker;
+import fun.bm.mili.entity.EntityDirtyTracker;
+import fun.bm.mili.misc.AutoBackupManager;
+import fun.bm.mili.misc.LightCallbackManager;
+import fun.bm.mili.misc.MmapRegionStorage;
+import fun.bm.mili.misc.RedstoneDirtyTracker;
+import fun.bm.mili.misc.RedstoneStats;
+import fun.bm.mili.misc.StructureProjectionManager;
+import fun.bm.mili.misc.TechnicalMCOptimizer;
+import fun.bm.mili.network.NetworkOptimizer;
+import fun.bm.mili.performance.MemoryOptimizer;
+import fun.bm.mili.player.PlayerHeatmap;
+import fun.bm.mili.portal.CrossDimensionTeleportQueue;
+import fun.bm.mili.region.CrossRegionHelper;
+import fun.bm.mili.region.DynamicViewDistanceManager;
+import fun.bm.mili.region.RegionBalancer;
+import fun.bm.mili.region.SmartRegionManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
@@ -39,6 +59,10 @@ public class MiliPerfCommand extends RootNode {
         sendCrossRegionStats(sender);
         sender.sendMessage(Component.empty());
         sendOptimizationStats(sender);
+        sender.sendMessage(Component.empty());
+        // Mili start - farm toggle probe: lets operators verify that TSM actually flipped
+        // the NMS gates (see docs/FARM_TOGGLES.md) without reading logs.
+        sendFarmToggleStatus(sender);
         sender.sendMessage(Component.empty());
         sendFeatureStats(sender);
         return true;
@@ -79,6 +103,15 @@ public class MiliPerfCommand extends RootNode {
         printStats(sender, "Network", NetworkOptimizer.getStats());
         printStats(sender, "TechMC", TechnicalMCOptimizer.getStats());
     }
+
+    // Mili start - read-only status of the 生电 switches (生效探针)
+    private static void sendFarmToggleStatus(CommandSender sender) {
+        sender.sendMessage(Component.text("-- Farm Toggles --", NamedTextColor.YELLOW));
+        printStats(sender, "", Map.of(
+                "tsm_enabled", TechnicalSurvivalModeConfig.enabled,
+                "cramming_damage_disabled", FarmToggles.crammingDamageDisabled()));
+    }
+    // Mili end
 
     private static void sendFeatureStats(CommandSender sender) {
         sender.sendMessage(Component.text("-- Features --", NamedTextColor.YELLOW));

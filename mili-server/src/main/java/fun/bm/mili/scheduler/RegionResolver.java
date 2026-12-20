@@ -3,6 +3,7 @@ package fun.bm.mili.scheduler;
 import io.papermc.paper.threadedregions.TickRegionScheduler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import fun.bm.mili.region.CrossRegionHelper;
 
 /**
  * Resolves which region owns a given position.

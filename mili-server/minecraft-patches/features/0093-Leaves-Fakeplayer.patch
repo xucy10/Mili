@@ -664,7 +664,7 @@ index a26025ec6c3c6fe84bfc598176a6d4ff49de4a41..0eb7d100a97e72b52443927709e0fa9a
 +    protected ItemStack lastItemInMainHand = ItemStack.EMPTY; // Leaves - fakeplayer
      private final ItemCooldowns cooldowns = this.createItemCooldowns();
      private Optional<GlobalPos> lastDeathLocation = Optional.empty();
-     public me.earthme.luminol.functions.bars.TickableStatusBarList statusBarList = new me.earthme.luminol.functions.bars.TickableStatusBarList(this); // Luminol status bars
+     public fun.bm.mili.functions.bars.TickableStatusBarList statusBarList = new fun.bm.mili.functions.bars.TickableStatusBarList(this); // Luminol status bars
 @@ -305,6 +305,12 @@ public abstract class Player extends Avatar implements ContainerUser {
          this.updatePlayerPose();
      }

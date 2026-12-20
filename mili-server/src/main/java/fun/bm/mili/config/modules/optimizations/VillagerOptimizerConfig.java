@@ -2,10 +2,10 @@ package fun.bm.mili.config.modules.optimizations;
 
 import fun.bm.mili.rust.TomlConfigData;
 import fun.bm.mili.config.ConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.config.flags.HotReloadUnsupported;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.config.flags.HotReloadUnsupported;
+import fun.bm.mili.enums.EnumConfigCategory;
 
 import java.util.ArrayList;
 import java.util.List;

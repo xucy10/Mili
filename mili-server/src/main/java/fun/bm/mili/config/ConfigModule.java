@@ -1,7 +1,7 @@
 package fun.bm.mili.config;
 
 import fun.bm.mili.rust.TomlConfigData;
-import me.earthme.luminol.config.IConfigModule;
+import fun.bm.mili.config.IConfigModule;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;

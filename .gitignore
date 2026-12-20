@@ -21,3 +21,11 @@ mili-rust/src/rust/target
 # They contain their own .git repos which get mistaken for submodules
 mili-server/src/minecraft/resources
 .workbuddy
+# Local verification scratch copies (patch replay checks)
+.tmp-*/
+
+# Parked LMili experiment-line trees from the dev/lmili worktree (untracked here on ver/26.2).
+# Keep them out of commits; remove this block if the modules are ever reintroduced.
+/lmili-server/
+/lmili-api/
+/lmili-api-dev/

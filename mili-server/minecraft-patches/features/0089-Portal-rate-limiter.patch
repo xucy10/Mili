@@ -37,20 +37,20 @@ index 1bdc1ec035ff2431bf7b6a18da00eee3dffc7890..f092ab76afd97760ca65f335e93cb33a
      public final Map<Long, ChunkSectionItemEntityMovementTracker> itemEntityMovementTrackerMap = new it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap<>();
      // Luminol end
 +    // Luminol start - Portal rate limiter
-+    public final me.earthme.luminol.utils.RateThrottler portalRateThrottler = new me.earthme.luminol.utils.RateThrottler();
-+    public final net.objecthunter.exp4j.Expression portalRateCapExpression = me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.getExpressionIfConfigured();
++    public final fun.bm.mili.misc.RateThrottler portalRateThrottler = new fun.bm.mili.misc.RateThrottler();
++    public final net.objecthunter.exp4j.Expression portalRateCapExpression = fun.bm.mili.config.modules.function.PortalRateLimiterConfig.getExpressionIfConfigured();
 +
 +    private int computePortalRateCap() {
 +        // expression mode is disabled
 +        if (this.portalRateCapExpression == null) {
-+            return me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.maxPortalTeleportsPerTick;
++            return fun.bm.mili.config.modules.function.PortalRateLimiterConfig.maxPortalTeleportsPerTick;
 +        }
 +
 +        final int tickingEntityCount = this.entityTickList.size();
 +        final int tickingChunkCount = this.tickingChunks.size();
 +        final int playerCount = this.localPlayers.size();
 +
-+        return me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.computeExpression(
++        return fun.bm.mili.config.modules.function.PortalRateLimiterConfig.computeExpression(
 +                this.portalRateCapExpression,
 +                tickingEntityCount,
 +                tickingChunkCount,
@@ -58,7 +58,7 @@ index 1bdc1ec035ff2431bf7b6a18da00eee3dffc7890..f092ab76afd97760ca65f335e93cb33a
 +        );
 +    }
 +    public boolean isPortalTeleportationOutOfRate() {
-+        if (!me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.enabled) {
++        if (!fun.bm.mili.config.modules.function.PortalRateLimiterConfig.enabled) {
 +            return false;
 +        }
 +

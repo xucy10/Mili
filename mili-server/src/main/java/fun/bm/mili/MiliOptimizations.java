@@ -2,6 +2,7 @@ package fun.bm.mili;
 
 import fun.bm.mili.bridge.ChunkRegionBridge;
 import fun.bm.mili.chunk.MiliChunkSystem;
+import fun.bm.mili.executor.MiliExecutor;
 import fun.bm.mili.config.modules.experiment.RegionBalancerConfig;
 import fun.bm.mili.config.modules.optimizations.ChunkSystemConfig;
 import fun.bm.mili.config.modules.optimizations.DynamicViewDistanceConfig;
@@ -9,7 +10,14 @@ import fun.bm.mili.config.modules.optimizations.IoThreadKeepaliveConfig;
 import fun.bm.mili.config.modules.optimizations.NetworkOptimizerConfig;
 import fun.bm.mili.config.modules.optimizations.TechnicalMCOptimizerConfig;
 import fun.bm.mili.config.modules.optimizations.VillagerOptimizerConfig;
-import fun.bm.mili.utils.*;
+import fun.bm.mili.entity.EntityDirtyTracker;
+import fun.bm.mili.misc.TechnicalMCOptimizer;
+import fun.bm.mili.network.AsyncKeepaliveManager;
+import fun.bm.mili.network.NetworkOptimizer;
+import fun.bm.mili.performance.LagRemover;
+import fun.bm.mili.region.DynamicViewDistanceManager;
+import fun.bm.mili.region.RegionBalancer;
+import fun.bm.mili.region.SmartRegionManager;
 import fun.bm.mili.villager.VillagerOptimizer;
 import org.bukkit.plugin.Plugin;
 
@@ -180,9 +188,14 @@ public final class MiliOptimizations {
         IoThreadKeepaliveConfig.releaseListener();
         // Mili end
 
-        // Mili start - shut the unified runtime down last: every region runtime is torn
+        // Mili start - shut the unified runtime down first: every region runtime is torn
         // down through the fix.md §9 order (deactivate -> drain -> cancel -> unregister).
         fun.bm.mili.scheduler.FoliaSchedulerAdapter.shutdown();
+        // Mili end
+
+        // Mili start - finally close the unified executors so no Mili-owned thread
+        // outlives the server. Subsystems already cancelled their own futures above.
+        MiliExecutor.shutdownAll();
         // Mili end
 
         LOGGER.info("[Mili] All optimizations shutdown");

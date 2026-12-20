@@ -1,11 +1,11 @@
 package fun.bm.mili.config.modules.optimizations;
 
 import fun.bm.mili.rust.TomlConfigData;
-import fun.bm.mili.utils.LightCallbackManager;
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.misc.LightCallbackManager;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.enums.EnumConfigCategory;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;

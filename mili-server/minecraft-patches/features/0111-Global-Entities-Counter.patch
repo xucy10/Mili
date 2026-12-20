@@ -24,7 +24,7 @@ index d3394076bb780947af59c07c2cbe512b32038ac9..5286be4a57de92674d7944c07389d8cd
  
 +        // Mili start - Global Entities Counter
 +        if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {
-+            uniqueId = fun.bm.mili.utils.EntitiesCounterUtil.generateUniqueId();
++            uniqueId = fun.bm.mili.entity.EntitiesCounterUtil.generateUniqueId();
 +            underGlobalEntitiesCounter = true;
 +        }
 +        // Mili end - Global Entities Counter
@@ -46,7 +46,7 @@ index 414c21345879f589fb61130180d0ca606e37a454..e837b367c87b51ed0cc48ca525cba750
 +            if (regionizedWorldData != null) {
 +                if (regionizedWorldData.underGlobalEntitiesCounter) {
 +                    if (regionizedWorldData.getLocalPlayers().isEmpty()) {
-+                        fun.bm.mili.utils.EntitiesCounterUtil.onWorldDataUnload(level, regionizedWorldData.uniqueId);
++                        fun.bm.mili.entity.EntitiesCounterUtil.onWorldDataUnload(level, regionizedWorldData.uniqueId);
 +                        regionizedWorldData.underGlobalEntitiesCounter = false;
 +                    }
 +                } else {
@@ -66,7 +66,7 @@ index 414c21345879f589fb61130180d0ca606e37a454..e837b367c87b51ed0cc48ca525cba750
          } else {
 +            // Mili start - Global Entities Counter
 +            if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {
-+                spawnCookie = fun.bm.mili.utils.EntitiesCounterUtil.runRemainingTasks(level, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
++                spawnCookie = fun.bm.mili.entity.EntitiesCounterUtil.runRemainingTasks(level, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
 +            } else {
              spawnCookie = NaturalSpawner.createState(chunkCount, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false); // Folia - region threading - note: function only cares about loaded entities, doesn't need all
 +            }
@@ -104,7 +104,7 @@ index 8f742e14781e34b30d5d44b602e730031b24e594..508b58584d77aed0ddfc26e53dfa4198
 +        if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {
 +            io.papermc.paper.threadedregions.RegionizedWorldData data = this.getCurrentWorldData();
 +            if (data != null && data.underGlobalEntitiesCounter) {
-+                fun.bm.mili.utils.EntitiesCounterUtil.tick(this, data.uniqueId, (ca.spottedleaf.moonrise.common.list.ReferenceList<Entity>) data.getLoadedEntities(), data.spawnChunkTracker);
++                fun.bm.mili.entity.EntitiesCounterUtil.tick(this, data.uniqueId, (ca.spottedleaf.moonrise.common.list.ReferenceList<Entity>) data.getLoadedEntities(), data.spawnChunkTracker);
 +            }
 +        }
 +        // Mili end - Global Entities Counter
@@ -112,7 +112,7 @@ index 8f742e14781e34b30d5d44b602e730031b24e594..508b58584d77aed0ddfc26e53dfa4198
 +        if (fun.bm.mili.config.modules.experiment.CrossRegionHelperConfig.enabled) {
 +            io.papermc.paper.threadedregions.RegionizedWorldData data = this.getCurrentWorldData();
 +            if (data != null) {
-+                fun.bm.mili.utils.CrossRegionHelper.onRegionTick(this, data);
++                fun.bm.mili.region.CrossRegionHelper.onRegionTick(this, data);
 +            }
 +        }
 +        // Mili end - Cross Region Helper

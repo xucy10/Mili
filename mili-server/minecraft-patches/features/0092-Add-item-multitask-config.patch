@@ -14,7 +14,7 @@ index a87e40c76156ae66a3fb9c7dee2e2461337b15f7..108cd2eddbcada496708c99755052b01
                                  // Paper end - Allow using signs inside spawn protection
 -                                this.player.stopUsingItem(); // CraftBukkit - SPIGOT-4706
 +                                // Luminol start - Add item multitask config
-+                                if (!me.earthme.luminol.config.modules.fixes.ItemMultitaskConfig.enabled) {
++                                if (!fun.bm.mili.config.modules.fixes.ItemMultitaskConfig.enabled) {
 +                                    this.player.stopUsingItem(); // CraftBukkit - SPIGOT-4706
 +                                }
 +                                // Luminol end
@@ -28,7 +28,7 @@ index a87e40c76156ae66a3fb9c7dee2e2461337b15f7..108cd2eddbcada496708c99755052b01
 -            if (this.player.getInventory().getSelectedSlot() != packet.getSlot() && this.player.getUsedItemHand() == InteractionHand.MAIN_HAND) {
 -                this.player.stopUsingItem();
 +            // Luminol start - Add item multitask config
-+            if (!me.earthme.luminol.config.modules.fixes.ItemMultitaskConfig.enabled) {
++            if (!fun.bm.mili.config.modules.fixes.ItemMultitaskConfig.enabled) {
 +                if (this.player.getInventory().getSelectedSlot() != packet.getSlot() && this.player.getUsedItemHand() == InteractionHand.MAIN_HAND) {
 +                    this.player.stopUsingItem();
 +                }

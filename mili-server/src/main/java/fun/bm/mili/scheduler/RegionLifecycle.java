@@ -1,6 +1,6 @@
 package fun.bm.mili.scheduler;
 
-import fun.bm.mili.utils.RegionLoadMonitor;
+import fun.bm.mili.region.RegionLoadMonitor;
 
 /**
  * Enforces one destruction order for every region (fix.md §9):

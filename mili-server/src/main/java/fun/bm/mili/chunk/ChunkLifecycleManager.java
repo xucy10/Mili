@@ -14,9 +14,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
-final class ChunkLifecycleManager {
+final class ChunkLifecycleManager implements ChunkPhase {
 
-    private ChunkLifecycleManager() {}
+    ChunkLifecycleManager() {}
 
     /**
      * Mili start - fix: Folia migration.
@@ -31,6 +31,16 @@ final class ChunkLifecycleManager {
      * keep-alive is simply skipped and picked up by the next pass.
      * Mili end
      */
+    @Override
+    public String name() {
+        return "lifecycle";
+    }
+
+    @Override
+    public void execute(World world, WorldChunkData data, ChunkPhaseContext context) {
+        manage(world, data, context.totalUnloads(), context.plugin());
+    }
+
     static void manage(World world, WorldChunkData data, AtomicLong totalUnloads, Plugin plugin) {
         Chunk[] loadedChunks = world.getLoadedChunks();
         int loadedCount = loadedChunks.length;

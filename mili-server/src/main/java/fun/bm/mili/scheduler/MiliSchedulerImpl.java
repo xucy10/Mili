@@ -1,5 +1,7 @@
 package fun.bm.mili.scheduler;
 
+import fun.bm.mili.executor.MiliExecutor;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import fun.bm.mili.entity.AsyncPathfinder;
 
 /**
  * Default {@link MiliScheduler}.
@@ -84,7 +87,13 @@ public final class MiliSchedulerImpl implements MiliScheduler {
      */
     private static void startDriver() {
         if (driverThread != null && driverThread.isAlive()) return;
-        driverThread = new Thread(() -> {
+        // Mili start - executor unification: the long-lived driver loop is submitted to the
+        // shared IO executor instead of owning a private Thread. shutdown() keeps its interrupt
+        // semantics because MiliExecutor.shutdownAll() ends with shutdownNow(), which interrupts
+        // running pool tasks.
+        // Mili end
+        MiliExecutor.dedicated("SchedulerDriver").execute(() -> {
+            driverThread = Thread.currentThread();
             while (state == SchedulerState.RUNNING) {
                 try {
                     Thread.sleep(SCHEDULER_ROUND_MILLIS);
@@ -99,9 +108,7 @@ public final class MiliSchedulerImpl implements MiliScheduler {
                             .error("[Mili] scheduler round failed", t);
                 }
             }
-        }, "Mili-Scheduler-Driver");
-        driverThread.setDaemon(true);
-        driverThread.start();
+        });
     }
 
     private static void tickRound() {

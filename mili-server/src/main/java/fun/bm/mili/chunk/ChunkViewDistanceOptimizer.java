@@ -4,9 +4,19 @@ import fun.bm.mili.config.modules.optimizations.ChunkSystemConfig;
 import org.bukkit.Chunk;
 import org.bukkit.World;
 
-final class ChunkViewDistanceOptimizer {
+final class ChunkViewDistanceOptimizer implements ChunkPhase {
 
-    private ChunkViewDistanceOptimizer() {}
+    ChunkViewDistanceOptimizer() {}
+
+    @Override
+    public String name() {
+        return "view-distance";
+    }
+
+    @Override
+    public void execute(World world, WorldChunkData data, ChunkPhaseContext context) {
+        optimize(world, data);
+    }
 
     static void optimize(World world, WorldChunkData data) {
         if (!ChunkSystemConfig.dynamicViewDistance) return;

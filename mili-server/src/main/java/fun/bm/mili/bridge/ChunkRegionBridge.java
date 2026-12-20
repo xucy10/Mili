@@ -26,12 +26,18 @@ public final class ChunkRegionBridge {
     public static void init() {
         if (!initialized.compareAndSet(false, true)) return;
 
+        // Mili start - fix: keep the bridge strictly serial. Two interleaved syncLoadData
+        // passes would corrupt the hotness bookkeeping, and a shared pool cannot guarantee
+        // serial execution, so this is the one deliberately self-owned pool. The factory keeps
+        // the unified convention: fixed name + daemon + uncaught-exception logging.
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "Mili-ChunkRegionBridge");
             t.setDaemon(true);
-            t.setPriority(Thread.NORM_PRIORITY);
+            t.setUncaughtExceptionHandler((thread, error) ->
+                    LogUtils.getLogger().warn("[Mili] Uncaught failure on " + thread.getName(), error));
             return t;
         });
+        // Mili end
 
         scheduler.scheduleAtFixedRate(
                 ChunkRegionBridge::syncLoadData,

@@ -12,7 +12,7 @@ index a0eb1f608a99301e0197ab1d1a6fbbb0a0be4ce0..978c53a41766362d3de07963c8d98409
      private final RegistryAccess registryAccess;
      private final DamageSources damageSources;
      private final PalettedContainerFactory palettedContainerFactory;
-+    public final me.earthme.luminol.utils.thread.RegionizedBlockableEventLoop regionizedBlockableEventLoop = new me.earthme.luminol.utils.thread.RegionizedBlockableEventLoop(this); // Luminol - Threading utilies
++    public final fun.bm.mili.utils.thread.RegionizedBlockableEventLoop regionizedBlockableEventLoop = new fun.bm.mili.utils.thread.RegionizedBlockableEventLoop(this); // Luminol - Threading utilies
      private final java.util.concurrent.atomic.AtomicLong subTickCount = new java.util.concurrent.atomic.AtomicLong(); //private long subTickCount; // Folia - region threading
  
      // CraftBukkit start
