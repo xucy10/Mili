@@ -9,6 +9,7 @@ instead of letting them reach the container. Feeds /xcounter and the xcounter
 logger.
 
 diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index cee39e4f20f2da65917de4cd58ab2711ad0d4656..88e4a6ce65a30addbe06d3178b408729106591f3 100644
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 @@ -160,7 +160,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen

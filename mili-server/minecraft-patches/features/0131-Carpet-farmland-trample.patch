@@ -12,6 +12,7 @@ paths (turnToDirt with a null source entity) are intentionally left untouched:
 Carpet's rule only covers trampling.
 
 diff --git a/net/minecraft/world/level/block/FarmlandBlock.java b/net/minecraft/world/level/block/FarmlandBlock.java
+index ef55faf83e39c8dfd6bbe33c4943ed88bc473715..0a6647dda13348ece67cf8af023998fcfa6cd133 100644
 --- a/net/minecraft/world/level/block/FarmlandBlock.java
 +++ b/net/minecraft/world/level/block/FarmlandBlock.java
 @@ -132,6 +132,11 @@ public class FarmlandBlock extends Block {

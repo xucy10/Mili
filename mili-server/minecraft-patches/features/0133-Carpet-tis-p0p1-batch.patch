@@ -12,6 +12,7 @@ entityBrainMemoryUnfreedFix stays a protocol-only flag: vanilla clears brain
 memories in LivingEntity#remove since 1.19.4-pre3, so there is no hook on 26.2.
 
 diff --git a/net/minecraft/world/entity/AgeableMob.java b/net/minecraft/world/entity/AgeableMob.java
+index 3cf4c6af77a315b7a6d05571192b1249efbc128c..4936502539c1434b267340e85a01fc7e858a083a 100644
 --- a/net/minecraft/world/entity/AgeableMob.java
 +++ b/net/minecraft/world/entity/AgeableMob.java
 @@ -153,9 +153,15 @@ public abstract class AgeableMob extends PathfinderMob {
@@ -34,6 +35,7 @@ diff --git a/net/minecraft/world/entity/AgeableMob.java b/net/minecraft/world/en
          }
      }
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index aaed0f7a8f3b78e9e2c50014f2cfad536af3adb1..bcce2fbfefdeaa0f7d7a88670ce1762cebd51c37 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -298,7 +298,7 @@ public abstract class Entity
@@ -143,6 +145,7 @@ diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity
          if (currentWorldData == null || currentWorldData.world != this.level) return;
          if (this instanceof ItemEntity) {
 diff --git a/net/minecraft/world/entity/item/ItemEntity.java b/net/minecraft/world/entity/item/ItemEntity.java
+index 364d14846999a54965529f48150bfef60e8fdd72..aae036b395988d90d753d0c46e766945985aab7d 100644
 --- a/net/minecraft/world/entity/item/ItemEntity.java
 +++ b/net/minecraft/world/entity/item/ItemEntity.java
 @@ -183,7 +183,11 @@ public class ItemEntity extends Entity implements TraceableEntity, ChangePublish
@@ -176,6 +179,7 @@ diff --git a/net/minecraft/world/entity/item/ItemEntity.java b/net/minecraft/wor
              if (oldStack != itemStack) {
                  if (!oldStack.isEmpty()) {
 diff --git a/net/minecraft/world/entity/monster/zombie/Zombie.java b/net/minecraft/world/entity/monster/zombie/Zombie.java
+index 534cd524406052af7d78dc1e1d8772cf0c0318ea..02a6056ed2b36ab0cfa54cefc9408557e34fd9cb 100644
 --- a/net/minecraft/world/entity/monster/zombie/Zombie.java
 +++ b/net/minecraft/world/entity/monster/zombie/Zombie.java
 @@ -599,13 +599,17 @@ public class Zombie extends Monster {
@@ -203,6 +207,7 @@ diff --git a/net/minecraft/world/entity/monster/zombie/Zombie.java b/net/minecra
              this.setCanBreakDoors(true);
          }
 diff --git a/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java b/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java
+index eacf2358d0eeb9a4b07181bb01e78e781c2d069d..999a226e6c532c7302309456d06565c98b0552ad 100644
 --- a/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java
 +++ b/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java
 @@ -521,6 +521,11 @@ public class NewMinecartBehavior extends MinecartBehavior {
@@ -218,6 +223,7 @@ diff --git a/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.jav
              List<Entity> entities = this.level().getEntities(this.minecart, hitbox, EntitySelector.pushableBy(this.minecart));
              if (!entities.isEmpty()) {
 diff --git a/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java b/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
+index 3c8694e75cabd68690d9139ecedc9e079db482c5..b8cbf190162300a803626a8d6c9979e2eead0636 100644
 --- a/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
 +++ b/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
 @@ -366,7 +366,10 @@ public class OldMinecartBehavior extends MinecartBehavior {
@@ -233,6 +239,7 @@ diff --git a/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.jav
              if (!entities.isEmpty()) {
                  for (Entity entity : entities) {
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 95917d53078f3dcb7a9f5d9118c1f31a1c9e562f..78bd70a3f13c11c3c444842824ddb7a17c650aba 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
 @@ -508,7 +508,15 @@ public final class NaturalSpawner {
@@ -253,6 +260,7 @@ diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world
          return new BlockPos(x, y, z);
      }
 diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
+index 67f27d7c2a4f230023c661bfa0834838644fc93e..cafcdff5161061241f4e4715b6bc55a8c23c923a 100644
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
 @@ -474,6 +474,11 @@ public class ServerExplosion implements Explosion {
