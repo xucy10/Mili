@@ -150,6 +150,12 @@ public final class MiliOptimizations {
         }
         // Mili end
 
+        // Mili start - same timing caveat for the Carpet compat runtime hooks (lifetime listener,
+        // /lifetime and /xcounter commands): retry the idempotent registration once the server is up.
+        initModule("CarpetCompatHooks",
+                fun.bm.mili.carpet.config.modules.GeneralCompatConfig::ensureRuntimeHooks);
+        // Mili end
+
         LOGGER.info("[Mili] Optimizations initialized (v3.1)");
     }
 

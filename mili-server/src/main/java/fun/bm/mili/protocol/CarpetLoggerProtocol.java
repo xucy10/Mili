@@ -116,6 +116,7 @@ public class CarpetLoggerProtocol implements LeavesProtocol {
                     }
                 }
                 case "counter" -> lines.addAll(buildCounterLines(server, option));
+                case "xcounter" -> lines.addAll(buildXpCounterLines(option));
                 default -> {
                 }
             }
@@ -288,8 +289,30 @@ public class CarpetLoggerProtocol implements LeavesProtocol {
         return subscriptions.isEmpty() ? null : Map.copyOf(subscriptions);
     }
 
+    private static List<net.minecraft.network.chat.Component> buildXpCounterLines(String option) {
+        List<net.minecraft.network.chat.Component> lines = new ArrayList<>();
+        java.util.Set<String> wanted = new java.util.HashSet<>();
+        if (option != null && !option.isBlank() && !option.equalsIgnoreCase("all")) {
+            for (String raw : option.split(",")) {
+                String token = raw.trim().toLowerCase(Locale.ROOT);
+                if (!token.isEmpty()) {
+                    wanted.add(token);
+                }
+            }
+        }
+        for (DyeColor color : DyeColor.values()) {
+            if (!wanted.isEmpty() && !wanted.contains(color.getName().toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            for (Component component : org.leavesmc.leaves.util.XpCounter.format(color, false)) {
+                lines.add(PaperAdventure.asVanilla(component));
+            }
+        }
+        return lines;
+    }
+
     private static boolean isSupported(String loggerName) {
-        return Arrays.asList("tps", "mobcaps", "counter").contains(loggerName);
+        return Arrays.asList("tps", "mobcaps", "counter", "xcounter").contains(loggerName);
     }
 
     private static @NotNull String defaultOption(String loggerName) {

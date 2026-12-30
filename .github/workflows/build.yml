@@ -98,6 +98,14 @@ jobs:
           set -eux
           python3 scripts/check_build_refs.py .
 
+      # Every Carpet/AMS/TIS compat config field must be consumed by real code, or be listed
+      # as an intentional protocol-only flag. Prevents a rule from advertising itself over the
+      # Carpet protocol while doing nothing (the farmlandTrampledDisabled failure mode).
+      - name: Validate Carpet compat config consumers
+        run: |
+          set -eux
+          bash scripts/check_carpet_config_refs.sh
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
