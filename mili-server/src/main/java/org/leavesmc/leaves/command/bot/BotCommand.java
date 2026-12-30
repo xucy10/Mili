@@ -22,6 +22,7 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.command.CommandSender;
 import org.jetbrains.annotations.NotNull;
 import org.leavesmc.leaves.command.RootNode;
+import org.leavesmc.leaves.command.bot.gui.BotGuiListener;
 import org.leavesmc.leaves.command.bot.subcommands.*;
 
 import static org.leavesmc.leaves.command.CommandUtils.registerPermissions;
@@ -31,6 +32,7 @@ public class BotCommand extends RootNode {
 
     public BotCommand() {
         super("bot", PERM_BASE);
+        BotGuiListener.register();
         this.children(
                 ListCommand::new,
                 ConfigCommand::new,
@@ -39,7 +41,8 @@ public class BotCommand extends RootNode {
                 SaveCommand::new,
                 ActionCommand::new,
                 CreateCommand::new,
-                TeleportCommand::new
+                TeleportCommand::new,
+                GuiCommand::new
         );
     }
 

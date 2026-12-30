@@ -58,6 +58,21 @@
 
 从 Leaves 移植并适配 Folia，支持创建/管理/移除假玩家，假玩家常驻、背包操作、动作执行（攻击、破坏、钓鱼、跳跃、移动等），配套完整的 Java 事件 API。
 
+### `/bot gui` 图形管理
+
+玩家可执行 `/bot gui` 打开 bot 管理界面，无需记忆命令参数：
+
+- **主菜单**：以头颅卡片列出所有 bot（世界、坐标、血量、动作数），支持分页；底部为「上一页 / 创建新 bot / 下一页」。
+- **创建**：点击「创建新 bot」后在聊天栏输入名字（4–16 位 `a-zA-Z0-9_`），服务端按与 `/bot create` 相同的规则校验（重名、黑名单、数量上限）后生成。
+- **机器人面板**：返回、信息卡、全部动作按钮、停止全部动作、传送到该 bot、打开配置、保存并移除、移除该 bot、刷新。
+- **存档**：主菜单「Load a saved bot」列出手动存档（`getManualSavedBotList`），点击即载入（重名在线会拦截）。
+- **配置**：面板「Bot config」列出该 bot 的全部 per-bot 配置项（`affects_spawning`、`combat_mode`、`simulation_distance`、`skip_sleep` 等），lore 显示当前值，点击后在聊天栏输入新值写入；布尔/整数/浮点/枚举按当前类型解析。
+- **动作**：无参动作点击即执行；`move` 打开方向选择页（前/后/左/右）；`rotation` 打开朝向预设页（面向你、东南西北、抬头低头）；`look` 直接让 bot 面向操作者。
+- 由此 `/bot` 的全部子命令（list / create / remove / action / tp / save / load / config）都能在界面内完成。
+- **线程模型**：所有涉及 bot 状态的操作都经该 bot 自身的实体调度器提交，GUI 点击线程不会跨区直接读写 bot。
+
+权限沿用 `bukkit.command.bot` / `bukkit.command.bot.gui`。
+
 ## ReplayMod 摄影师
 
 支持创建 ReplayMod 摄影师实体进行录像，提供 `Photographer` / `PhotographerManager` API。
