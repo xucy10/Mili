@@ -62,13 +62,36 @@ SRCDIR_PATTERN = re.compile(r'\bsrcDir\s*\(\s*(?:file\(\s*)?"([^"]+)"')
 BUILD_SCRIPT_GLOBS = ("**/build.gradle.kts",)
 
 
+def submodule_roots(root: Path) -> list[Path]:
+    """Paths declared in .gitmodules.
+
+    Build scripts inside a submodule belong to the upstream project (e.g. Folia's own
+    multi-module tree, which references sibling modules such as folia-api/ and
+    folia-checkstyle/). Those references cannot be resolved against this repository's
+    root, and paperweight reads its templates straight from the configured upstream ref,
+    so the submodule content is not ours to validate here.
+    """
+    gitmodules = root / ".gitmodules"
+    roots = []
+    if gitmodules.is_file():
+        for line in gitmodules.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"\s*path\s*=\s*(.+?)\s*$", line)
+            if match:
+                roots.append((root / match.group(1)).resolve())
+    return roots
+
+
 def iter_build_scripts(root: Path):
     seen = set()
+    submodules = submodule_roots(root)
     for pattern in BUILD_SCRIPT_GLOBS:
         for path in root.glob(pattern):
             parts = set(path.parts)
             # 跳过构建产物与 Gradle 缓存，避免把生成的脚本当源码检查
             if ".gradle" in parts or "build" in parts or ".worktrees" in parts:
+                continue
+            resolved = path.resolve()
+            if any(resolved == sub or sub in resolved.parents for sub in submodules):
                 continue
             if path.is_file() and path not in seen:
                 seen.add(path)
