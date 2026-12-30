@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sun, 20 Dec 2026 16:40:00 +0800
+Subject: [PATCH] Mili: cache ender-pearl owner lookup for TechnicalMCOptimizer
+
+findOwnerIncludingDeadPlayer() runs every tick for every pearl; in cannon/high-rate
+scenarios that is the dominant cost. Cache the resolved owner and refresh it every
+technical-mc-optimizer.pearl-owner-refresh-ticks. Physics and hit detection are untouched;
+only the owner-death/dimension-switch check can be delayed by at most the refresh interval.
+
+---
+diff --git a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
+--- a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
++++ b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
+@@ -32,6 +32,11 @@
+ 
+ public class ThrownEnderpearl extends ThrowableItemProjectile {
+     private long ticketTimer = 0L;
++    // Mili start - TechMC pearl optimization: cached owner lookup so high-rate cannon pearls
++    // don't resolve their owner every tick. Refreshed on pearl-owner-refresh-ticks.
++    private Entity pearlOwnerCache;
++    private int pearlOwnerTicks;
++    // Mili end
+ 
+     public ThrownEnderpearl(final EntityType<? extends ThrownEnderpearl> type, final Level level) {
+         super(type, level);
+@@ -262,7 +267,18 @@
+         if (this.level() instanceof ServerLevel serverLevel) {
+             int var7 = SectionPos.blockToSectionCoord(this.position().x());
+             int previousChunkZ = SectionPos.blockToSectionCoord(this.position().z());
+-            Entity owner = this.owner != null ? findOwnerIncludingDeadPlayer(serverLevel, this.owner.getUUID()) : null;
++            Entity owner;
++            if (fun.bm.mili.misc.TechnicalMCOptimizer.isPearlOptimizationEnabled()) {
++                // Mili - cached owner lookup, refreshed on a fixed interval instead of every tick
++                if (this.pearlOwnerTicks <= 0) {
++                    this.pearlOwnerCache = this.owner != null ? findOwnerIncludingDeadPlayer(serverLevel, this.owner.getUUID()) : null;
++                    this.pearlOwnerTicks = fun.bm.mili.misc.TechnicalMCOptimizer.getPearlOwnerRefreshInterval();
++                }
++                this.pearlOwnerTicks--;
++                owner = this.pearlOwnerCache;
++            } else {
++                owner = this.owner != null ? findOwnerIncludingDeadPlayer(serverLevel, this.owner.getUUID()) : null;
++            }
+             if (owner instanceof ServerPlayer serverPlayer
+                 // && !owner.isAlive() // Luminol - Fix misbehaved ender pearls when player switched dimension
+                 && (owner.getBukkitEntity().taskScheduler.isRetired() || serverPlayer.getHealth() <= 0.0D) // Luminol - Fix misbehaved ender pearls when player switched dimension

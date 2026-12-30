@@ -1,9 +1,9 @@
 package fun.bm.mili.config.modules.fixes;
 
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.enums.EnumConfigCategory;
 
 @ConfigClassInfo(category = EnumConfigCategory.FIXES, name = "update-suppression-crash-fix")
 public class UpdateSuppressionCrashFixConfig implements IConfigModule {

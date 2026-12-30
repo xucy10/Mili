@@ -59,14 +59,18 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import fun.bm.mili.executor.MiliExecutor;
+
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Recorder extends Connection {
 
     public static final Logger LOGGER = LogUtils.getClassLogger();
-    public final ExecutorService saveService = Executors.newSingleThreadExecutor();
+    // Mili start - executor unification: replay saves go through the shared IO pool instead of
+    // a per-recorder thread; closed centrally by MiliExecutor.shutdownAll().
+    public final ExecutorService saveService = MiliExecutor.io();
+    // Mili end
 
     private final ReplayFile replayFile;
     private final ServerPhotographer photographer;

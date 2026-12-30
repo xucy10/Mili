@@ -1,9 +1,9 @@
 package fun.bm.mili.config.modules.optimizations;
 
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.enums.EnumConfigCategory;
 
 @ConfigClassInfo(category = EnumConfigCategory.OPTIMIZATIONS, name = "technical-mc-optimizer")
 public class TechnicalMCOptimizerConfig implements IConfigModule {
@@ -56,6 +56,12 @@ public class TechnicalMCOptimizerConfig implements IConfigModule {
 
     @ConfigInfo(name = "max-item-merge-distance", comments = "物品实体最大合并距离")
     public static double maxItemMergeDistance = 0.5;
+
+    @ConfigInfo(name = "pearl-owner-refresh-ticks", comments = """
+            末影珍珠优化：owner 解析缓存刷新间隔（tick）。
+            每隔该间隔才重新解析一次发射者，降低珍珠炮等高频场景的开销；
+            代价是「发射者死亡/切维导致珍珠消失」的检测最多延迟该间隔。""")
+    public static int pearlOwnerRefreshTicks = 5;
 
     @ConfigInfo(name = "chunk-tick-entity-limit", comments = """
             每区块每tick最大实体更新数

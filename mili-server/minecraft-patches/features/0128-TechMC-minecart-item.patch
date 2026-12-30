@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sun, 20 Dec 2026 16:10:00 +0800
+Subject: [PATCH] Mili: wire TechnicalMCOptimizer minecart and item-merge switches
+
+Both switches had complete predicates but no call sites:
+- empty, passenger-less minecarts skip AbstractMinecart#behavior tick (AI/friction),
+  physics from computeSpeed() is untouched
+- item merging honours technical-mc-optimizer.max-item-merge-distance; when the
+  optimizer is off the predicate returns true so vanilla merging is unchanged
+
+---
+diff --git a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
+--- a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
++++ b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
+@@ -308,7 +308,12 @@
+         this.checkBelowWorld();
+         this.computeSpeed();
+         // this.handlePortal(); // CraftBukkit - handled in postTick
+-        this.behavior.tick();
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldOptimizeMinecart(!this.getPassengers().isEmpty(), this instanceof net.minecraft.world.entity.vehicle.ContainerEntity container && !container.isEmpty())) {
++            // Mili - TechMC minecart optimization: empty, passenger-less minecarts skip the
++            // behaviour tick (AI/friction); physics from computeSpeed() still applies.
++        } else {
++            this.behavior.tick();
++        }
+         // CraftBukkit start
+         org.bukkit.World bworld = this.level().getWorld();
+         org.bukkit.Location from = new org.bukkit.Location(bworld, prevX, prevY, prevZ, prevYaw, prevPitch);
+diff --git a/net/minecraft/world/entity/item/ItemEntity.java b/net/minecraft/world/entity/item/ItemEntity.java
+--- a/net/minecraft/world/entity/item/ItemEntity.java
++++ b/net/minecraft/world/entity/item/ItemEntity.java
+@@ -263,6 +263,7 @@
+             for (ItemEntity entity : this.level()
+                 .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(radius, this.level().paperConfig().entities.behavior.onlyMergeItemsHorizontally ? 0 : radius - 0.5D, radius), other -> other != this && other.isMergable())) { // Spigot // Paper - configuration to only merge items horizontally
+                 if (entity.isMergable()) {
++                    if (!fun.bm.mili.misc.TechnicalMCOptimizer.shouldMergeItemEntities(this.position().distanceToSqr(entity.position()))) continue; // Mili - TechMC item merge distance
+                     // Paper start - Fix items merging through walls
+                     if (this.level().paperConfig().fixes.fixItemsMergingThroughWalls) {
+                         if (this.level().clipDirect(this.position(), entity.position(),

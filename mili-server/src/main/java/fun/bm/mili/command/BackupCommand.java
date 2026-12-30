@@ -2,7 +2,7 @@ package fun.bm.mili.command;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import fun.bm.mili.config.modules.function.AutoBackupConfig;
-import fun.bm.mili.utils.AutoBackupManager;
+import fun.bm.mili.misc.AutoBackupManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;

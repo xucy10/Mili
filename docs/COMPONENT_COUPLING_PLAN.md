@@ -1,5 +1,10 @@
 # Mili 组件健康度审计与修复计划
 
+> ⚠️ **历史文档（2026-09-26 基线 HEAD=2e5d18c），部分结论已被后续修复取代，阅读时以现状为准：**
+> - P0-2.1「`minecraft-patches` 未接入构建链路」**已解决**：paperweight 会为 active fork 派生一个 `minecraft` patchDir 来应用该目录（见 `mili-server/build.gradle.kts` 中 `foliaServer.patchDir` 的长注释）。
+> - P0-2.2「`MiliOptimizations.init()` 零调用」**已解决**：补丁 0111 将自举挂入 `ServerLevel.tick`（首个 region tick 触发，2026-12-14 `56e44479`）。
+> - Phase 2「Folia 化」仍在进行，当前路线见 [顶层架构重构方案](ARCHITECTURE_REFACTOR_PLAN.md)。
+
 > **审计方式**：纯静态分析（目录结构 + 构建脚本 + 源码/补丁交叉引用），**未执行任何本地构建**。
 > **审计日期**：2026-09-26 ｜ **基线**：分支 `HEAD=2e5d18c`（工作区有未提交改动）
 > **说明**：paperweight/hyacinthusweight 项目的"组件耦合"不体现在 Java 源码互引上，而体现在 **补丁文件挂钩** 与 **Gradle 构建链路** 上。本审计以此为判据。
@@ -387,11 +392,11 @@ mili-server/minecraft-patches/todo/0125-Bootstrap-Mili-optimizations.patch
 
 | 文件 | 调用 | 备注 |
 |---|---|---|
-| `utils/LagRemover.java` | `new BukkitRunnable()...runTaskTimer/runTaskLater` ×3 | **`init()` 无条件调用**，配置项关不掉 |
-| `utils/TPSTracker.java` | `new BukkitRunnable()...runTaskTimer` | |
+| `performance/LagRemover.java` | `new BukkitRunnable()...runTaskTimer/runTaskLater` ×3 | **`init()` 无条件调用**，配置项关不掉 |
+| `performance/TPSTracker.java` | `new BukkitRunnable()...runTaskTimer` | |
 | `villager/VillagerOptimizer.java` | `new BukkitRunnable()...runTaskTimer` | |
 | `chunk/MiliChunkSystem.java` | `Bukkit.getScheduler().runTaskTimer` | |
-| `utils/AutoBackupManager.java` | `Bukkit.getScheduler().runTask` ×2 | |
+| `misc/AutoBackupManager.java` | `Bukkit.getScheduler().runTask` ×2 | |
 
 共 13 处。**这不只是 API 替换**：`LagRemover` 与 `VillagerOptimizer` 在全局调度线程里遍历
 `Bukkit.getWorlds()` 并直接改实体，属于 Folia 的区域线程安全违规，需要围绕 per-region 调度重新设计。

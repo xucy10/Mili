@@ -34,6 +34,8 @@ export default defineConfig({
         text: '参考文档',
         items: [
           { text: 'Mili Wiki', link: '/WIKI' },
+          { text: '生电行为契约 (TSM / TechMC)', link: '/FARM_TOGGLES' },
+          { text: '架构重构方案与进度', link: '/ARCHITECTURE_REFACTOR_PLAN' },
           { text: 'Carpet / 协议兼容状态', link: '/carpet-compat-status' },
         ],
       },

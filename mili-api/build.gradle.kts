@@ -109,27 +109,24 @@ sourceSets {
         java {
             srcDir(generatedDir)
             srcDir(file("../paper-api/src/main/java"))
-            srcDir(file("../folia-api/src/main/java"))
-            srcDir(file("../luminol-api/src/main/java"))
+            // Mili start - no folia-api upstream is registered in the root build, so that
+            // directory never exists; referencing it only produced a silently ignored srcDir.
+            // Do not re-add it unless a foliaApi patchRepo/outputDir is actually registered.
+            // luminol-api was also merged into this module (unified fun.bm.mili.* namespace).
             srcDir(file("src/main/java"))
+            // Mili end
         }
         resources {
             srcDir(file("../paper-api/src/main/resources"))
-            srcDir(file("../folia-api/src/main/resources"))
-            srcDir(file("../luminol-api/src/main/resources"))
             srcDir(file("src/main/resources"))
         }
     }
     test {
         java {
             srcDir(file("../paper-api/src/test/java"))
-            srcDir(file("../folia-api/src/test/java"))
-            srcDir(file("../luminol-api/src/test/java"))
         }
         resources {
             srcDir(file("../paper-api/src/test/resources"))
-            srcDir(file("../folia-api/src/test/resources"))
-            srcDir(file("../luminol-api/src/test/resources"))
         }
     }
 }

@@ -34,7 +34,7 @@ Mili 使用 **Milihyacinthus**（xucy10 维护的 paperweight fork）补丁系�
 | 模块 | 说明 |
 |------|------|
 | `paper-api` / `paper-server` | 上游 Paper，不直接修改 |
-| `folia-api` / `folia-server` | 上游 Folia，不直接修改 |
+| `folia-server` | 上游 Folia 子模块，不直接修改（仓库不存在独立 `folia-api/`） |
 | `mili-api` / `mili-server` | Mili 自己的 API 与核心补丁/源码 |
 | `mili-rust` | Rust 原生优化模块 |
 
@@ -90,12 +90,12 @@ Mili 使用 **Milihyacinthus**（xucy10 维护的 paperweight fork）补丁系�
 
 | 功能 | 说明 | 实现 |
 |------|------|------|
-| **Region Balancer** | 共享线程池 + 优先级队列替代 Folia 每区域独占线程；根据实时负载动态分配 CPU，低负载区域合并执行 | `utils/RegionBalancer.java` |
-| **Region Load Monitor** | 无锁滑动窗口统计每个区域的 tick 耗时，为 Region Balancer 提供优先级依据 | `utils/RegionLoadMonitor.java` |
-| **Adaptive TPS Manager** | 根据 Region Load Monitor 动态调整 `TIME_BETWEEN_TICKS` | `utils/AdaptiveTPSManager.java` |
-| **Smart Region Manager** | 区域迁移任务管理 + 对象池复用 | `utils/SmartRegionManager.java` |
-| **RegionTaskIdRegistry** | 全局 UUID 注册中心，`ConcurrentHashMap.putIfAbsent` 原子注册，碰撞重试 8 次，防止跨区块任务 ID 碰撞导致崩溃 | `utils/RegionTaskIdRegistry.java` |
-| **Cross-Region Helper** | 类型化跨区事件队列，处理红石信号、实体伤害、方块通知、实体进出区域等跨区事件 | `utils/CrossRegionHelper.java` |
+| **Region Balancer** | 共享线程池 + 优先级队列替代 Folia 每区域独占线程；根据实时负载动态分配 CPU，低负载区域合并执行 | `region/RegionBalancer.java` |
+| **Region Load Monitor** | 无锁滑动窗口统计每个区域的 tick 耗时，为 Region Balancer 提供优先级依据 | `region/RegionLoadMonitor.java` |
+| **Adaptive TPS Manager** | 根据 Region Load Monitor 动态调整 `TIME_BETWEEN_TICKS` | `performance/AdaptiveTPSManager.java` |
+| **Smart Region Manager** | 区域迁移任务管理 + 对象池复用 | `region/SmartRegionManager.java` |
+| **RegionTaskIdRegistry** | 全局 UUID 注册中心，`ConcurrentHashMap.putIfAbsent` 原子注册，碰撞重试 8 次，防止跨区块任务 ID 碰撞导致崩溃 | `region/RegionTaskIdRegistry.java` |
+| **Cross-Region Helper** | 类型化跨区事件队列，处理红石信号、实体伤害、方块通知、实体进出区域等跨区事件 | `region/CrossRegionHelper.java` |
 | **Chunk Region Bridge** | 250ms 同步区块热度到区域调度器 | `bridge/ChunkRegionBridge.java` |
 
 ### 5.2 跨区事件与数据一致性
@@ -103,7 +103,7 @@ Mili 使用 **Milihyacinthus**（xucy10 维护的 paperweight fork）补丁系�
 | 功能 | 说明 | 实现 |
 |------|------|------|
 | **跨区伤害追踪** | 击杀/计分等需要在受害/施害者所在区域执行的逻辑，通过 Cross-Region Helper 异步派发 | `minecraft-patches/features/` |
-| **全局实体计数器** | 按区域聚合 mob 数量，避免 O(entities) 扫描；修复跨区自然生成与消失不一致 | `utils/EntitiesCounterUtil.java` |
+| **全局实体计数器** | 按区域聚合 mob 数量，避免 O(entities) 扫描；修复跨区自然生成与消失不一致 | `entity/EntitiesCounterUtil.java` |
 
 ### 5.3 Folia 特定崩溃修复
 
@@ -269,12 +269,12 @@ API 事件（`org.leavesmc.leaves.event.bot`）：
 | 功能 | 说明 | 实现 |
 |------|------|------|
 | ReplayMod 摄影师 | 创建摄影师实体进行录像 | `0102-Leaves-Replay-Mod-API.patch` |
-| 多语言/i18n | 加载 Mojang 资源，支持服务端消息本地化 | `utils/ServerI18nUtil.java` |
-| 随机档案池 | 为假玩家提供随机玩家档案 | `utils/RandomProfilePool.java` |
+| 多语言/i18n | 加载 Mojang 资源，支持服务端消息本地化 | `player/ServerI18nUtil.java` |
+| 随机档案池 | 为假玩家提供随机玩家档案 | `player/RandomProfilePool.java` |
 | 并发表 | `AbstractConcurrentTable` / `OptimizedConcurrentTable` 等并发数据结构 | `utils/concurrent/` |
 | 自动更新 | 检查 GitHub Releases 并下载新版 | 配置 `misc.auto-update` |
-| 网络优化 | 异步 keepalive、连接池管理、SO_REUSEADDR、背压 | `utils/NetworkOptimizer.java`、`utils/AsyncKeepaliveManager.java` |
-| 内存优化 | 周期性内存监控、GC 阈值动态调优 | `utils/MemoryOptimizer.java` |
+| 网络优化 | 异步 keepalive、连接池管理、SO_REUSEADDR、背压 | `network/NetworkOptimizer.java`、`network/AsyncKeepaliveManager.java` |
+| 内存优化 | 周期性内存监控、GC 阈值动态调优 | `performance/MemoryOptimizer.java` |
 | 村民优化 | 区块卸载时村民状态保存/恢复 | `villager/VillagerOptimizer.java` |
 | 传送门管理 | 传送门配对、原子写入、NPE 防护 | `portal/PortalLinkManager.java` |
 

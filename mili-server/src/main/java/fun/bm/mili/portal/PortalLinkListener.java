@@ -1,7 +1,7 @@
 package fun.bm.mili.portal;
 
 import fun.bm.mili.config.modules.fixes.PortalLinkFixConfig;
-import me.earthme.luminol.api.entity.PreEntityPortalEvent;
+import fun.bm.mili.api.entity.PreEntityPortalEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;

@@ -357,7 +357,10 @@ tasks.jar {
 }
 
 tasks.test {
+    // Paper upstream suites plus Mili's own unit tests (src/test/java), which must not be
+    // silently skipped just because they are not part of a TestSuite.
     include("**/**TestSuite.class")
+    include("fun/bm/mili/**/*Test.class")
     workingDir = temporaryDir
     useJUnitPlatform {
         forkEvery = 1

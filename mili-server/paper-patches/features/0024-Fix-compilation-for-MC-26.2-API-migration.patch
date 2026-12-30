@@ -25,8 +25,8 @@ index d7ce463a9922ab6713e77f5e845724629bbc87b1..743ffd0abea3de467107b36864a81456
      }
  
      private void updateWaypoint() {
--        me.earthme.luminol.utils.FoliaServerWaypointManager manager = ((ServerLevel) getHandle().level()).getWaypointManager(); // Luminol - Restore waypoints
-+        me.earthme.luminol.utils.FoliaServerWaypointManager manager = (me.earthme.luminol.utils.FoliaServerWaypointManager) ((ServerLevel) getHandle().level()).getWaypointManager(); // Luminol - Restore waypoints
+-        fun.bm.mili.misc.FoliaServerWaypointManager manager = ((ServerLevel) getHandle().level()).getWaypointManager(); // Luminol - Restore waypoints
++        fun.bm.mili.misc.FoliaServerWaypointManager manager = (fun.bm.mili.misc.FoliaServerWaypointManager) ((ServerLevel) getHandle().level()).getWaypointManager(); // Luminol - Restore waypoints
          manager.untrackWaypoint(getHandle());
          manager.trackWaypoint(getHandle());
      }

@@ -5,15 +5,12 @@ import fun.bm.mili.carpet.config.modules.CoreConfig;
 import fun.bm.mili.carpet.config.modules.CounterCompatConfig;
 import fun.bm.mili.carpet.config.modules.FakePlayerCompatConfig;
 import fun.bm.mili.carpet.config.modules.GeneralCompatConfig;
-import fun.bm.mili.config.modules.experiment.CommandConfig;
 import fun.bm.mili.config.modules.experiment.RedStoneConfig;
-import fun.bm.mili.config.modules.fixes.UpdateSuppressionCrashFixConfig;
 import fun.bm.mili.config.modules.function.CreativeFlyNoClipConfig;
 import fun.bm.mili.config.modules.function.FakeplayerConfig;
 import fun.bm.mili.config.modules.function.LanguageConfig;
 import fun.bm.mili.config.modules.function.WoolHopperCounterConfig;
 import fun.bm.mili.protocol.CarpetLoggerProtocol;
-import me.earthme.luminol.config.modules.optimizations.OptimizedDragonRespawnConfig;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.crafting.RecipeManager;
 import org.leavesmc.leaves.bot.ServerBot;
@@ -58,13 +55,17 @@ public final class CarpetCompatSync {
 
     private static void applyGeneralRules() {
         LanguageConfig.lang = GeneralCompatConfig.language;
-        UpdateSuppressionCrashFixConfig.enabled = GeneralCompatConfig.amsUpdateSuppressionCrashFix || GeneralCompatConfig.yeetUpdateSuppressionCrash;
-        RedStoneConfig.redstoneIgnoreUpwardsUpdate = GeneralCompatConfig.dustTrapdoorReintroduced;
+        // Mili start - dead forwards removed: each former target field had no consumer anywhere
+        // in the tree, so assigning it only misled readers into thinking the legacy config key
+        // did something. The real hooks read GeneralCompatConfig directly from the NMS patches:
+        //   ams/yeetUpdateSuppressionCrash -> mergedUpdateSuppressionCrashEnabled()
+        //   dustTrapdoorReintroduced       -> 8 direct read sites
+        //   commandTick                    -> /tick is registered unconditionally by the patch
+        //   optimizedDragonRespawn         -> EnderDragonFight patch reads it directly
+        // Mili end
         RedStoneConfig.cce = GeneralCompatConfig.shulkerBoxCCEReintroduced;
         RedStoneConfig.instantBlockUpdater = GeneralCompatConfig.instantBlockUpdaterReintroduced;
-        CommandConfig.tick = GeneralCompatConfig.commandTick;
         CreativeFlyNoClipConfig.enabled = GeneralCompatConfig.creativeNoClip;
-        OptimizedDragonRespawnConfig.optimizedRespawn = GeneralCompatConfig.optimizedDragonRespawn;
     }
 
     private static void applyFakePlayerRules() {
@@ -153,6 +154,22 @@ public final class CarpetCompatSync {
         CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpetamsaddition", "fakePlayerAutoReplenishmentFormShulkerBox", FakePlayerCompatConfig.fakePlayerAutoReplenishmentFormShulkerBox));
         CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("mili", "fakePlayerAutoFish", FakePlayerCompatConfig.fakePlayerAutoFish));
         CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("mili", "fakePlayerReloadAction", FakePlayerCompatConfig.fakePlayerReloadAction));
+
+        // Mili start - 2026-12-26 batch: rules wired to real hooks
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "explosionNoEntityInfluence", GeneralCompatConfig.explosionNoEntityInfluence));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "leaderZombieSpawnWithMaxHealthDisabled", GeneralCompatConfig.leaderZombieSpawnWithMaxHealthDisabled));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "breedingCooldownDisabled", GeneralCompatConfig.breedingCooldownDisabled));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "entityMomentumLoss", GeneralCompatConfig.entityMomentumLoss));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "itemEntitySkipMovementDisabled", GeneralCompatConfig.itemEntitySkipMovementDisabled));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "minecartTakePassengerMinVelocity", Double.toString(GeneralCompatConfig.minecartTakePassengerMinVelocity)));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "naturalSpawningUse13Heightmap", GeneralCompatConfig.naturalSpawningUse13Heightmap));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "naturalSpawningUse13HeightmapExtra", GeneralCompatConfig.naturalSpawningUse13HeightmapExtra));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "entityBrainMemoryUnfreedFix", GeneralCompatConfig.entityBrainMemoryUnfreedFix));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "chunkTickSpeed", GeneralCompatConfig.chunkTickSpeed));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "hopperXpCounters", GeneralCompatConfig.hopperXpCounters));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "commandLifeTime", GeneralCompatConfig.commandLifeTime));
+        CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "lifeTimeTrackerConsidersMobcap", GeneralCompatConfig.lifeTimeTrackerConsidersMobcap));
+        // Mili end
 
         CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpet", "hopperCounters", CounterCompatConfig.hopperCounters));
         CarpetServerProtocol.CarpetRules.register(CarpetServerProtocol.CarpetRule.of("carpettisaddition", "hopperCountersUnlimitedSpeed", CounterCompatConfig.hopperCountersUnlimitedSpeed));

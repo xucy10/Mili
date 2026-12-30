@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sun, 20 Dec 2026 15:00:00 +0800
+Subject: [PATCH] Mili: wire TechnicalMCOptimizer hopper tick rate
+
+The hopperTickRate switch was defined and shouldSkipHopperTick() implemented but no
+NMS call site existed. Skip the whole hopper push tick when the configured rate says
+so (-1 = vanilla, 0 = paused, N = every Nth tick).
+
+---
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -171,6 +171,7 @@
+     }
+ 
+     public static void pushItemsTick(final Level level, final BlockPos pos, final BlockState state, final HopperBlockEntity entity) {
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldSkipHopperTick()) { return; } // Mili - TechMC hopper tick rate
+         entity.cooldownTime--;
+         entity.tickedGameTime = level.getRedstoneGameTime(); // Folia - region threading
+         if (!entity.isOnCooldown()) {

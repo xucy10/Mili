@@ -14,7 +14,7 @@ index 6369b13e1fcdbdb25dd9d6e4d3bffdedbee4f739..c20c04938b2f62b9e75831c5fdfabbd6
      public PaperPluginParent build(JarFile file, PaperPluginMeta configuration, Path source) {
          // Folia start - block plugins not marked as supported
 -        if (!configuration.isFoliaSupported()) {
-+        if (!configuration.isFoliaSupported() && !me.earthme.luminol.config.modules.unsupported.DisableCheckForFoliaSupported.disableForPaper) { // Luminol - disable check for folia supported
++        if (!configuration.isFoliaSupported() && !fun.bm.mili.config.modules.unsupported.DisableCheckForFoliaSupported.disableForPaper) { // Luminol - disable check for folia supported
              throw new RuntimeException("Could not load plugin '" + configuration.getDisplayName() + "' as it is not marked as supporting Folia!");
          }
          // Folia end - block plugins not marked as supported
@@ -27,7 +27,7 @@ index 6ef0042a355c65262bdb89dcf151bd644653216d..8f0b7b2985d3aadaacd5313d52d48ac9
      public SpigotPluginProvider build(JarFile file, PluginDescriptionFile configuration, Path source) throws InvalidDescriptionException {
          // Folia start - block plugins not marked as supported
 -        if (!configuration.isFoliaSupported()) {
-+        if (!configuration.isFoliaSupported() && !me.earthme.luminol.config.modules.unsupported.DisableCheckForFoliaSupported.disableForPaper) { // Luminol - disable check for folia supported
++        if (!configuration.isFoliaSupported() && !fun.bm.mili.config.modules.unsupported.DisableCheckForFoliaSupported.disableForPaper) { // Luminol - disable check for folia supported
              throw new RuntimeException("Could not load plugin '" + configuration.getDisplayName() + "' as it is not marked as supporting Folia!");
          }
          // Folia end - block plugins not marked as supported
@@ -40,7 +40,7 @@ index 804ea060fc5dc0d0ab89574a75604cdf911b4e6c..946fa5a718ff1243d665064a8920cd1a
  
          // Folia start - block plugins not marked as supported
 -        if (!descriptionFile.isFoliaSupported()) {
-+        if (!descriptionFile.isFoliaSupported() && !me.earthme.luminol.config.modules.unsupported.DisableCheckForFoliaSupported.disableForPaper) { // Luminol - disable check for folia supported
++        if (!descriptionFile.isFoliaSupported() && !fun.bm.mili.config.modules.unsupported.DisableCheckForFoliaSupported.disableForPaper) { // Luminol - disable check for folia supported
              throw new InvalidPluginException("Plugin " + descriptionFile.getFullName() + " is not marked as supporting regionised multithreading");
          }
          // Folia end - block plugins not marked as supported

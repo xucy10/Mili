@@ -1,0 +1,27 @@
+# Carpet / TIS / AMS rules that are intentionally protocol-only.
+#
+# Each entry is a field in mili-server/src/main/java/fun/bm/mili/carpet/config/modules/
+# that has no behaviour consumer by design: the underlying behaviour is already present
+# unconditionally (upstream Paper/Moonrise/Folia, or a loader-level invariant), so the
+# config value only keeps a Carpet client's displayed rule state honest.
+#
+# Everything NOT listed here must be read by real code; scripts/check_carpet_config_refs.sh
+# enforces that in CI. Do not add entries to silence a genuine gap - wire the rule instead.
+
+# /tick is registered unconditionally by the patch; the rule value only drives protocol broadcast.
+commandTick
+# MC-260605 is fixed in vanilla since 1.19.4-pre3 and Mili's LivingEntity#remove already calls
+# brain.clearMemories(); no hook is needed on 26.2.
+entityBrainMemoryUnfreedFix
+# Menu Ctrl+Q crafting fix already landed upstream; the rule is a compat flag.
+ctrlQCraftingFix
+# Mili's config loader writes defaults during preload; flag only.
+carpetAlwaysSetDefault
+# Server explosion path optimisation ships unconditionally; flag only.
+optimizedTNTHighPriority
+# Folia/Moonrise region profiler and timing hooks always exist; flag only.
+microTiming
+# Moonrise/Paper fast entity movement pipeline is always on; flag only.
+optimizedFastEntityMovement
+# Moonrise/Paper hard hitbox collision optimisation is always on; flag only.
+optimizedHardHitBoxEntityCollision

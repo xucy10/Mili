@@ -1,13 +1,38 @@
 package fun.bm.mili.config.modules.experiment;
 
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.config.flags.TransformedConfig;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.config.flags.HotReloadUnsupported;
+import fun.bm.mili.config.flags.TransformedConfig;
+import fun.bm.mili.enums.EnumConfigCategory;
 
+/**
+ * Mili start - merged: 原 fun 版（tick/function/waypoint/scoreboard/save-all）与
+ * luminol 版（data/command-block/waypoints）字段并集，统一到 mili 配置域。
+ */
 @ConfigClassInfo(category = EnumConfigCategory.EXPERIMENT, name = "command")
 public class CommandConfig implements IConfigModule {
+    @TransformedConfig(name = "enable", directory = {"experiment", "force_the_data_command_to_be_enabled"})
+    @ConfigInfo(name = "enable_data_command")
+    @HotReloadUnsupported
+    public static boolean data = false;
+
+    @TransformedConfig(name = "enabled", directory = {"experiment", "force_enable_command_block_command_execution"})
+    @ConfigInfo(name = "enable_command_block", comments = """
+            Force to enable command blocks.
+            ATTENTION: WOULD CAUSE SERVER CRASHING AS SOME THREADING ISSUE!!!
+            DO NOT ENABLE UNLESS YOU KNOW WHAT YOU ARE DOING!!!
+            """)
+    public static boolean commandBlock = false;
+
+    @ConfigInfo(name = "enable_waypoints_and_waypoint_command", comments = """
+            Enable waypoint and waypoint command.
+            WARN: Still under testing
+            """)
+    @HotReloadUnsupported
+    public static boolean waypointsAndWaypointCommand = false;
+
     @ConfigInfo(name = "tick_command_enabled", comments =
             """
                     允许使用 tick 命令""")
@@ -44,3 +69,4 @@ public class CommandConfig implements IConfigModule {
             区块保存超时报告前的最大秒数。""")
     public static long saveAllTimeout = 30;
 }
+// Mili end

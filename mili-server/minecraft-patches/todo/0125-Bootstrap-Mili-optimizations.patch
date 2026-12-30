@@ -46,7 +46,7 @@ index f8d0af6473aa3e32408b85a868fb807d9da510e6..00000000000000000000000000000000
 @@ -240,6 +240,7 @@ public class DedicatedServer extends MinecraftServer implements ServerInterface
          this.paperConfigurations.initializeWorldDefaultsConfiguration(this.registryAccess());
          // Paper end - initialize global and world-defaults configuration
-         me.earthme.luminol.config.ConfigManager.loadConfigFiles(); // Luminol - load config file
+         fun.bm.mili.config.ConfigManager.loadConfigFiles(); // Luminol - load config file
 +        fun.bm.mili.MiliOptimizations.init(org.leavesmc.leaves.plugin.MinecraftInternalPlugin.INSTANCE); // Mili - bootstrap optimization subsystems
          if (false) this.server.spark.enableEarlyIfRequested(); // Paper - spark // Luminol - Force disable builtin spark
          // Paper start - fix converting txt to json file; convert old users earlier after PlayerList creation but before file load/save

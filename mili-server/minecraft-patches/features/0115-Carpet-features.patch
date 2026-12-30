@@ -269,7 +269,7 @@ index f605f578db60d6cb6944b28683a01bfc530bc8b1..c794b993e0ebd5b98b90f5727e387d63
 +        if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.antiSpamDisabled) {
 +            return;
 +        }
-         if (me.earthme.luminol.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return; // Leaves - disable
+         if (fun.bm.mili.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return; // Leaves - disable
          if (org.spigotmc.SpigotConfig.enableSpamExclusions) {
              for (String exclude : org.spigotmc.SpigotConfig.spamExclusions) {
 @@ -3645,8 +3667,10 @@ public class ServerGamePacketListenerImpl

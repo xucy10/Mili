@@ -95,8 +95,12 @@ public final class FoliaSchedulerAdapter {
     }
 
     /**
-     * Region teardown. Runs the full fix.md §9 order, including cancelling transactions
-     * that target this region so nothing is left pointing at a dead region.
+     * Mili start - reserved teardown hook: runs the full fix.md §9 order, including
+     * cancelling transactions that target this region so nothing is left pointing at a dead
+     * region.
+     * <p>Folia 26.2 does not expose a per-region unload callback, so nothing calls this today;
+     * {@code MiliSchedulerImpl.shutdown()} performs the same cleanup for every tracked runtime
+     * at server stop. Wire it up if a region-lifecycle callback ever becomes available.</p>
      */
     public static void onRegionUnload(Object region) {
         if (region == null) return;
@@ -112,11 +116,10 @@ public final class FoliaSchedulerAdapter {
         RegionIdRegistry.remove(region);
     }
 
-    /** Called once per server tick: one scheduler round. */
-    public static void onServerTick() {
-        MiliSchedulerImpl.instance().tick();
-        BudgetController.updateFrom(MiliSchedulerImpl.runtimes());
-    }
+    // Mili start - removed onServerTick(): it duplicated the work of the self-driving
+    // MiliSchedulerImpl driver loop (one tickRound() per SCHEDULER_ROUND_MILLIS) and had no
+    // callers. Driving from here as well would have run two rounds per cadence.
+    // Mili end
 
     public static void init() {
         installFoliaResolver();

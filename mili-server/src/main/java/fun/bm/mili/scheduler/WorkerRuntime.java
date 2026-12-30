@@ -103,6 +103,12 @@ public final class WorkerRuntime {
         WORKER_COUNT.set(size);
         THREAD_NAMER.set(0);
         inFlight = new Semaphore(Math.max(1, size * 8));
+        // Mili start - executor unification: deliberately NOT folded into MiliExecutor.compute().
+        // Both the configured parallelism (`size`) and the admission budget (`size * 8`) are
+        // sized from the same authority (RegionBalancerConfig.getThreadPoolSize()); sharing the
+        // global compute pool would silently change scheduler throughput and backpressure.
+        // Kept here with a recognisable thread name; closed only via shutdown() above / global teardown.
+        // Mili end
         pool = Executors.newFixedThreadPool(size, r -> {
             Thread t = new Thread(r, "Mili-Worker-" + THREAD_NAMER.incrementAndGet());
             t.setDaemon(true);

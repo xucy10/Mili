@@ -1,10 +1,12 @@
 package fun.bm.mili.carpet.config.modules;
 
 import fun.bm.mili.rust.TomlConfigData;
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.carpet.LifeTimeTracker;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.config.flags.DoNotLoad;
+import fun.bm.mili.enums.EnumConfigCategory;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -232,6 +234,62 @@ public class GeneralCompatConfig implements IConfigModule {
             示例：["tps", "mob_caps", "counter white"]""")
     public static List<String> defaultLoggers = List.of();
 
+    // Mili start - 2026-12-26 batch: rules wired to real hooks this round
+    @ConfigInfo(name = "explosionNoEntityInfluence", comments = """
+            开启后爆炸不再对任何实体造成伤害或冲击（不影响方块破坏）。""")
+    public static boolean explosionNoEntityInfluence = false;
+
+    @ConfigInfo(name = "leaderZombieSpawnWithMaxHealthDisabled", comments = """
+            关闭领头僵尸的最大生命值加成与回血，使其以默认血量生成（还原 26.1 前表现）。""")
+    public static boolean leaderZombieSpawnWithMaxHealthDisabled = false;
+
+    @ConfigInfo(name = "breedingCooldownDisabled", comments = """
+            移除所有生物繁殖后的冷却时间。""")
+    public static boolean breedingCooldownDisabled = false;
+
+    @ConfigInfo(name = "entityMomentumLoss", comments = """
+            设为 false 时，实体从磁盘载入不再丢弃超过 10m/gt 的轴向速度。""")
+    public static boolean entityMomentumLoss = true;
+
+    @ConfigInfo(name = "itemEntitySkipMovementDisabled", comments = """
+            禁用物品实体每 4gt 跳过移动运算的机制，恢复为原版 1.13 前的每 gt 运算。""")
+    public static boolean itemEntitySkipMovementDisabled = false;
+
+    @ConfigInfo(name = "minecartTakePassengerMinVelocity", comments = """
+            矿车把附近实体载上车所需的最低水平速度（m/gt）。
+            设为 0 表示总能载客，NaN 表示永不载客。""")
+    public static double minecartTakePassengerMinVelocity = 0.1;
+
+    @ConfigInfo(name = "naturalSpawningUse13Heightmap", comments = """
+            自然刷怪的 Y 上限改用 1.13 及之前的“最高遮光方块”定义。""")
+    public static boolean naturalSpawningUse13Heightmap = false;
+
+    @ConfigInfo(name = "naturalSpawningUse13HeightmapExtra", comments = """
+            配合 naturalSpawningUse13Heightmap：计算高度图时忽略活塞、粘液块、蜂蜜块。""")
+    public static boolean naturalSpawningUse13HeightmapExtra = false;
+    // Mili end
+
+    @ConfigInfo(name = "entityBrainMemoryUnfreedFix", comments = """
+            MC-260605 修复。26.2 上游 LivingEntity#remove 已内置 brain.clearMemories()，
+            此处仅保留兼容开关供 Carpet 客户端显示。""")
+    public static boolean entityBrainMemoryUnfreedFix = false;
+
+    @ConfigInfo(name = "chunkTickSpeed", comments = """
+            每游戏刻每区块的区块刻运算频率倍率。设为 0 禁用区块刻（含雷电/冰霜/随机刻）。""")
+    public static int chunkTickSpeed = 1;
+
+    @ConfigInfo(name = "hopperXpCounters", comments = """
+            使羊毛漏斗计数器吸收并统计经验球的经验值，同时启用 /xcounter 命令与 xcounter 记录器。""")
+    public static boolean hopperXpCounters = false;
+
+    @ConfigInfo(name = "commandLifeTime", comments = """
+            启用生物存活时间追踪与 /lifetime 摘要命令（精简版，仅做聚合统计）。""")
+    public static boolean commandLifeTime = true;
+
+    @ConfigInfo(name = "lifeTimeTrackerConsidersMobcap", comments = """
+            true 时只统计占用怪物容量的生物（近似 TIS 行为）；false 时统计所有实体。""")
+    public static boolean lifeTimeTrackerConsidersMobcap = true;
+
     public static int normalizedTntFuseDuration() {
         return Math.clamp(tntFuseDuration, 0, Short.MAX_VALUE);
     }
@@ -240,15 +298,76 @@ public class GeneralCompatConfig implements IConfigModule {
         return Math.clamp(tickCommandPermission, 0, 4);
     }
 
+    /** Carpet: minecartTakePassengerMinVelocity, expressed against a squared horizontal speed. */
+    public static boolean minecartCanTakePassenger(double horizontalDistanceSqr) {
+        double minVelocity = minecartTakePassengerMinVelocity;
+        if (Double.isNaN(minVelocity)) {
+            return false;
+        }
+        return horizontalDistanceSqr >= minVelocity * minVelocity;
+    }
+
     public static boolean mergedUpdateSuppressionCrashEnabled() {
         return amsUpdateSuppressionCrashFix || yeetUpdateSuppressionCrash;
     }
 
+    @DoNotLoad
+    private static fun.bm.mili.command.counter.XpCounterCommand xpCounterCommand = null;
+
+    @DoNotLoad
+    private static fun.bm.mili.carpet.LifeTimeCommand lifeTimeCommand = null;
+
+    @DoNotLoad
+    private static boolean runtimeHooksReady = false;
+
+    /**
+     * Idempotently registers the /xcounter and /lifetime commands plus the lifetime listener.
+     * Called from {@code onLoaded} (may run before the PluginManager is usable) and retried from
+     * {@code MiliOptimizations.init()} once the server is up, so a too-early attempt degrades to
+     * "slightly late" instead of silently losing the feature.
+     */
+    public static void ensureRuntimeHooks() {
+        if (runtimeHooksReady) {
+            return;
+        }
+        try {
+            org.leavesmc.leaves.util.XpCounter.setEnabled(hopperXpCounters);
+            LifeTimeTracker.enabled = commandLifeTime;
+            LifeTimeTracker.considersMobcap = lifeTimeTrackerConsidersMobcap;
+
+            if (hopperXpCounters) {
+                if (xpCounterCommand == null) {
+                    xpCounterCommand = new fun.bm.mili.command.counter.XpCounterCommand();
+                }
+                xpCounterCommand.register();
+            }
+            if (commandLifeTime) {
+                LifeTimeTracker.ensureListener();
+                if (lifeTimeCommand == null) {
+                    lifeTimeCommand = new fun.bm.mili.carpet.LifeTimeCommand();
+                }
+                lifeTimeCommand.register();
+            }
+            runtimeHooksReady = true;
+        } catch (Throwable t) {
+            com.mojang.logging.LogUtils.getLogger().warn("[Mili] Failed to register Carpet compat runtime hooks", t);
+        }
+    }
+
     @Override
     public void onLoaded(TomlConfigData configInstance, @Nullable Set<Exception> exs) {
+        ensureRuntimeHooks();
     }
 
     @Override
     public void onUnloaded(TomlConfigData configInstance) {
+        if (xpCounterCommand != null) {
+            xpCounterCommand.unregister();
+        }
+        LifeTimeTracker.releaseListener();
+        if (lifeTimeCommand != null) {
+            lifeTimeCommand.unregister();
+        }
+        runtimeHooksReady = false;
     }
 }

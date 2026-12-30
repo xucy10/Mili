@@ -7,6 +7,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.World;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -23,10 +24,19 @@ public final class MiliChunkSystem {
     // GlobalRegionScheduler ScheduledTask instead of a legacy BukkitTask.
     private static volatile ScheduledTask mainRegionTask;
     // Mili end
-    private static ScheduledExecutorService asyncExecutor;
+    // Mili start - removed the unused AsyncChunkProcessor: it had zero callers and performed
+    // world.getChunkAt() on a private worker thread, which violates Folia's region ownership.
 
     private static final ConcurrentHashMap<World, WorldChunkData> worldData = new ConcurrentHashMap<>();
-    private static final AsyncChunkProcessor asyncProcessor = new AsyncChunkProcessor();
+
+    // Mili start - ordered chunk maintenance stages
+    private static final List<ChunkPhase> CHUNK_PHASES = List.of(
+            new ChunkHotnessUpdater(),
+            new ChunkLifecycleManager(),
+            new ChunkViewDistanceOptimizer()
+    );
+    // Mili end
+    // Mili end
 
     private static final AtomicLong totalChunkLoads = new AtomicLong(0);
     private static final AtomicLong totalChunkUnloads = new AtomicLong(0);
@@ -43,16 +53,6 @@ public final class MiliChunkSystem {
             initialized.set(false);
             throw new IllegalArgumentException("Mili plugin instance is required for MiliChunkSystem");
         }
-
-        asyncExecutor = Executors.newScheduledThreadPool(
-                ChunkSystemConfig.asyncThreads,
-                r -> {
-                    Thread t = new Thread(r, "Mili-ChunkWorker");
-                    t.setDaemon(true);
-                    t.setPriority(Thread.NORM_PRIORITY + 1);
-                    return t;
-                }
-        );
 
         for (World world : Bukkit.getWorlds()) {
             registerWorld(world);
@@ -75,16 +75,8 @@ public final class MiliChunkSystem {
         );
         // Mili end
 
-        asyncExecutor.scheduleAtFixedRate(
-                asyncProcessor::processQueue,
-                0,
-                50,
-                TimeUnit.MILLISECONDS
-        );
-
         LogUtils.getLogger().info(
-                "[Mili] MiliChunkSystem v3.0 initialized with {} async threads",
-                ChunkSystemConfig.asyncThreads
+                "[Mili] MiliChunkSystem v3.0 initialized (chunk worker on unified Mili-Sched pool)"
         );
     }
 
@@ -98,21 +90,7 @@ public final class MiliChunkSystem {
             mainRegionTask = null;
         }
 
-        if (asyncExecutor != null) {
-            asyncExecutor.shutdown();
-            try {
-                if (!asyncExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
-                    asyncExecutor.shutdownNow();
-                }
-            } catch (InterruptedException e) {
-                asyncExecutor.shutdownNow();
-                Thread.currentThread().interrupt();
-            }
-            asyncExecutor = null;
-        }
-
         worldData.clear();
-        asyncProcessor.clear();
 
         LogUtils.getLogger().info("[Mili] MiliChunkSystem shutdown complete");
     }
@@ -127,19 +105,21 @@ public final class MiliChunkSystem {
     private static void tick(org.bukkit.plugin.Plugin plugin) {
         long startNanos = System.nanoTime();
 
-        try {
-            for (Map.Entry<World, WorldChunkData> entry : worldData.entrySet()) {
-                World world = entry.getKey();
-                WorldChunkData data = entry.getValue();
-
-                ChunkHotnessUpdater.update(world, data);
-                ChunkLifecycleManager.manage(world, data, totalChunkUnloads, plugin);
-                ChunkViewDistanceOptimizer.optimize(world, data);
+        final ChunkPhaseContext phaseContext = new ChunkPhaseContext(plugin, totalChunkUnloads);
+        for (Map.Entry<World, WorldChunkData> entry : worldData.entrySet()) {
+            World world = entry.getKey();
+            WorldChunkData data = entry.getValue();
+            // Mili start - phase pipeline: a failing stage is isolated per world instead of
+            // aborting the whole pass (same policy as MiliOptimizations.initModule).
+            for (ChunkPhase phase : CHUNK_PHASES) {
+                try {
+                    phase.execute(world, data, phaseContext);
+                } catch (Throwable e) {
+                    LogUtils.getLogger().error("[Mili] Chunk phase '" + phase.name() + "' failed", e);
+                }
             }
-        } catch (Throwable e) {
-            // Mili start - fix: catch Throwable (not just Exception) to prevent main thread task cancellation on Error
-            LogUtils.getLogger().error("[Mili] Chunk system tick error", e);
         }
+        // Mili end
 
         long elapsedNanos = System.nanoTime() - startNanos;
         if (elapsedNanos > 5_000_000L) {
@@ -158,30 +138,18 @@ public final class MiliChunkSystem {
         worldData.remove(world);
     }
 
-    public static void queueAsyncOperation(AsyncChunkProcessor.AsyncChunkOperation operation) {
-        if (!asyncProcessor.enqueue(operation)) {
-            operation.onRejected();
-        }
-    }
-
     public static ChunkHotness getChunkHotness(World world, int chunkX, int chunkZ) {
         WorldChunkData data = worldData.get(world);
         if (data == null) return null;
         return data.getHotness(chunkX, chunkZ);
     }
 
-    public static CompletableFuture<Void> preloadArea(World world, int centerX, int centerZ, int radius) {
-        return asyncProcessor.preloadArea(world, centerX, centerZ, radius);
-    }
-
     public static Map<String, Object> getStats() {
         Map<String, Object> stats = new LinkedHashMap<>();
         stats.put("total_chunk_loads", totalChunkLoads.get());
         stats.put("total_chunk_unloads", totalChunkUnloads.get());
-        stats.put("total_async_ops", asyncProcessor.getTotalOps());
         stats.put("cache_hits", cacheHits.get());
         stats.put("cache_misses", cacheMisses.get());
-        stats.put("async_queue_size", asyncProcessor.queueSize());
         stats.put("registered_worlds", worldData.size());
 
         long totalHotChunks = 0;

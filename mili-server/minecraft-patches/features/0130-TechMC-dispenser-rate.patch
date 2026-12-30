@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sun, 20 Dec 2026 17:10:00 +0800
+Subject: [PATCH] Mili: wire TechnicalMCOptimizer dispenser/dropper rate
+
+Dispensers and droppers have no periodic tick; they fire from redstone triggers.
+Gate the two dispenseFrom() entry points with shouldSkipDispenserTick() so the
+configured rate throttles the trigger path (default -1 = vanilla, unaffected).
+
+---
+diff --git a/net/minecraft/world/level/block/DispenserBlock.java b/net/minecraft/world/level/block/DispenserBlock.java
+--- a/net/minecraft/world/level/block/DispenserBlock.java
++++ b/net/minecraft/world/level/block/DispenserBlock.java
+@@ -85,6 +85,7 @@
+     }
+ 
+     public void dispenseFrom(final ServerLevel level, final BlockState state, final BlockPos pos) {
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldSkipDispenserTick()) return; // Mili - TechMC dispenser tick rate
+         DispenserBlockEntity blockEntity = level.getBlockEntity(pos, BlockEntityTypes.DISPENSER).orElse(null);
+         if (blockEntity == null) {
+             LOGGER.warn("Ignoring dispensing attempt for Dispenser without matching block entity at {}", pos);
+diff --git a/net/minecraft/world/level/block/DropperBlock.java b/net/minecraft/world/level/block/DropperBlock.java
+--- a/net/minecraft/world/level/block/DropperBlock.java
++++ b/net/minecraft/world/level/block/DropperBlock.java
+@@ -46,6 +46,7 @@
+ 
+     @Override
+     public void dispenseFrom(final ServerLevel level, final BlockState state, final BlockPos pos) {
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldSkipDispenserTick()) return; // Mili - TechMC dispenser tick rate
+         DispenserBlockEntity blockEntity = level.getBlockEntity(pos, BlockEntityTypes.DROPPER).orElse(null);
+         if (blockEntity == null) {
+             LOGGER.warn("Ignoring dispensing attempt for Dropper without matching block entity at {}", pos);

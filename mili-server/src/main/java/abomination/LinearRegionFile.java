@@ -4,6 +4,7 @@ import ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO;
 import com.github.luben.zstd.ZstdInputStream;
 import com.github.luben.zstd.ZstdOutputStream;
 import com.mojang.logging.LogUtils;
+import fun.bm.mili.executor.MiliExecutor;
 import net.jpountz.lz4.LZ4Compressor;
 import net.jpountz.lz4.LZ4Factory;
 import net.jpountz.lz4.LZ4FastDecompressor;
@@ -264,11 +265,19 @@ public class LinearRegionFile implements IRegionFile {
                             }
                         };
 
-                        Thread saveThread = USE_VIRTUAL_THREAD ?
-                                Thread.ofVirtual().name("Linear IO - " + LinearRegionFile.this.hashCode()).unstarted(flushOperation) :
-                                Thread.ofPlatform().name("Linear IO - " + LinearRegionFile.this.hashCode()).unstarted(flushOperation);
-                        saveThread.setPriority(Thread.NORM_PRIORITY - 3);
-                        saveThread.start();
+                        // Mili start - executor unification: one-shot flush runs on the shared IO
+                        // executor. It is fire-and-forget (nothing joins/interrupts this thread), so
+                        // a pooled task preserves the semantics. On dispatch failure restore the
+                        // concurrency counter so the file keeps scheduling.
+                        // Mili end
+                        try {
+                            MiliExecutor.io().execute(flushOperation);
+                        } catch (Throwable t) {
+                            synchronized (saveLock) {
+                                activeSaveThreads--;
+                            }
+                            LOGGER.error("Region file {} flush dispatch failed", this.regionFile.toAbsolutePath(), t);
+                        }
                     }
                 }
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(SAVE_DELAY_MS));

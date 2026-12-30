@@ -10,9 +10,19 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
 
-final class ChunkHotnessUpdater {
+final class ChunkHotnessUpdater implements ChunkPhase {
 
-    private ChunkHotnessUpdater() {}
+    ChunkHotnessUpdater() {}
+
+    @Override
+    public String name() {
+        return "hotness";
+    }
+
+    @Override
+    public void execute(World world, WorldChunkData data, ChunkPhaseContext context) {
+        update(world, data);
+    }
 
     static void update(World world, WorldChunkData data) {
         Collection<? extends Player> players = world.getPlayers();

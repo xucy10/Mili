@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Sat, 26 Dec 2026 13:00:00 +0800
+Subject: [PATCH] Mili: wire Carpet chunkTickSpeed
+
+Scale the per-chunk chunk-tick rate and the thunder roll count by the rule
+value (default 1 = vanilla). A value of 0 disables chunk ticks entirely,
+matching the TIS semantics for thunder / ice & snow / random ticks.
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index e837b367c87b51ed0cc48ca525cba75038e9f574..6c40776bf09c908d3f1e190599a533d5431ca18b 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -517,7 +517,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+             if (regionizedWorldData != null) {
+                 if (regionizedWorldData.underGlobalEntitiesCounter) {
+                     if (regionizedWorldData.getLocalPlayers().isEmpty()) {
+-                        fun.bm.mili.utils.EntitiesCounterUtil.onWorldDataUnload(level, regionizedWorldData.uniqueId);
++                        fun.bm.mili.entity.EntitiesCounterUtil.onWorldDataUnload(level, regionizedWorldData.uniqueId);
+                         regionizedWorldData.underGlobalEntitiesCounter = false;
+                     }
+                 } else {
+@@ -594,7 +594,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         } else {
+             // Mili start - Global Entities Counter
+             if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {
+-                spawnCookie = fun.bm.mili.utils.EntitiesCounterUtil.runRemainingTasks(level, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
++                spawnCookie = fun.bm.mili.entity.EntitiesCounterUtil.runRemainingTasks(level, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
+             } else {
+             spawnCookie = NaturalSpawner.createState(chunkCount, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false); // Folia - region threading - note: function only cares about loaded entities, doesn't need all
+             }
+@@ -605,6 +605,10 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         regionizedWorldData.lastSpawnState = spawnCookie; // Folia - region threading
+         boolean doMobSpawning = this.level.getGameRules().get(GameRules.SPAWN_MOBS) && !this.level.getLocalPlayers().isEmpty(); // CraftBukkit // Folia - region threading
+         int tickSpeed = this.level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
++        // Mili start - Carpet: chunkTickSpeed scales the per-chunk chunk-tick rate (0 disables)
++        int miliChunkTickSpeed = Math.clamp(fun.bm.mili.carpet.config.modules.GeneralCompatConfig.chunkTickSpeed, 0, Integer.MAX_VALUE);
++        tickSpeed = (int) Math.min((long) tickSpeed * miliChunkTickSpeed, Integer.MAX_VALUE);
++        // Mili end
+         List<MobCategory> spawningCategories;
+         if (spawnCookie != null && doMobSpawning && (this.spawnEnemies || this.spawnFriendlies)) { // Paper // Mili - Global Entities Counter
+             // Paper start - PlayerNaturallySpawnCreaturesEvent
+@@ -662,9 +666,11 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     ) {
+         ChunkPos chunkPos = chunk.getPos();
+         chunk.incrementInhabitedTime(timeDiff);
+-        if (true) { // Paper - rewrite chunk system
++        // Mili start - Carpet: chunkTickSpeed also scales the thunder roll count
++        for (int i = 0; i < Math.clamp(fun.bm.mili.carpet.config.modules.GeneralCompatConfig.chunkTickSpeed, 0, Integer.MAX_VALUE); i++) {
+             this.level.tickThunder(chunk);
+         }
++        // Mili end
+ 
+         if (spawnCookie != null && !spawningCategories.isEmpty()) { // Mili - Global Entities Counter
+             if (this.level.getWorldBorder().isWithinBounds(chunkPos)) { // Paper - rewrite chunk system

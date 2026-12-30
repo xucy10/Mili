@@ -20,7 +20,7 @@ package org.leavesmc.leaves.bot.agent.configs;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import fun.bm.mili.MiliLogger;
 import fun.bm.mili.config.modules.function.FakeplayerConfig;
-import me.earthme.luminol.utils.NullPlugin;
+import fun.bm.mili.misc.NullPlugin;
 import net.minecraft.nbt.CompoundTag;
 import org.bukkit.Bukkit;
 import org.jetbrains.annotations.NotNull;

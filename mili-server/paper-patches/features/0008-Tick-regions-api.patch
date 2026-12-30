@@ -15,7 +15,7 @@ index 89d545a6d6396423a53d4c655fb7bae7a98b84fc..f5373786032b3f1db8e6c0c928c78199
 +
 +    // Luminol start - Tick regions api
 +    @Override
-+    public me.earthme.luminol.api.ThreadedRegionizer getThreadedRegionizer() {
++    public fun.bm.mili.api.ThreadedRegionizer getThreadedRegionizer() {
 +        return this.world.regioniser.threadedRegionizerAPI;
 +    }
 +    // Luminol end

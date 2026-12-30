@@ -2,11 +2,11 @@ package fun.bm.mili.config.modules.function;
 
 import fun.bm.mili.rust.TomlConfigData;
 import fun.bm.mili.command.counter.CounterCommand;
-import me.earthme.luminol.config.IConfigModule;
-import me.earthme.luminol.config.flags.ConfigClassInfo;
-import me.earthme.luminol.config.flags.ConfigInfo;
-import me.earthme.luminol.config.flags.DoNotLoad;
-import me.earthme.luminol.enums.EnumConfigCategory;
+import fun.bm.mili.config.IConfigModule;
+import fun.bm.mili.config.flags.ConfigClassInfo;
+import fun.bm.mili.config.flags.ConfigInfo;
+import fun.bm.mili.config.flags.DoNotLoad;
+import fun.bm.mili.enums.EnumConfigCategory;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;

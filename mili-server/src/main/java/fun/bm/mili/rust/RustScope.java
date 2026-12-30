@@ -1,8 +1,8 @@
 package fun.bm.mili.rust;
 
+import fun.bm.mili.executor.MiliExecutor;
+
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -23,7 +23,8 @@ import java.util.function.Consumer;
  */
 public final class RustScope implements AutoCloseable {
 
-    private final ExecutorService executor;
+    // Executor unification: tasks run on the shared MiliExecutor.compute() pool (JNI batch
+    // culling is CPU-bound); the pool is closed globally by MiliExecutor.shutdownAll().
     // Mili start - fix: use CountDownLatch for reliable join instead of shutdown+awaitTermination
     // which can return before all submitted tasks finish if queue has pending items
     private final java.util.concurrent.atomic.AtomicInteger pendingCount = new AtomicInteger(0);
@@ -32,11 +33,8 @@ public final class RustScope implements AutoCloseable {
     private volatile boolean closed;
 
     private RustScope(int threads) {
-        this.executor = Executors.newFixedThreadPool(threads, r -> {
-            Thread t = new Thread(r, "Mili-RustScope");
-            t.setDaemon(true);
-            return t;
-        });
+        // `threads` is kept for source compatibility but no longer sizes anything: parallelism
+        // comes from the shared compute pool.
         // Mili start - fix: removed tasks list (was unused except for tracking, caused thread-safety issues)
         this.closed = false;
         // Mili end
@@ -55,7 +53,7 @@ public final class RustScope implements AutoCloseable {
         if (closed) throw new IllegalStateException("Scope is closed");
         java.util.Objects.requireNonNull(task);
         pendingCount.incrementAndGet();
-        executor.execute(() -> {
+        MiliExecutor.compute().execute(() -> {
             try {
                 task.run();
             } finally {
@@ -73,7 +71,7 @@ public final class RustScope implements AutoCloseable {
         if (closed) throw new IllegalStateException("Scope is closed");
         java.util.Objects.requireNonNull(task);
         pendingCount.incrementAndGet();
-        executor.execute(() -> {
+        MiliExecutor.compute().execute(() -> {
             try {
                 task.accept(this);
             } finally {
@@ -102,13 +100,8 @@ public final class RustScope implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
         }
-        executor.shutdown();
-        try {
-            executor.awaitTermination(5, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            executor.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
+        // No executor shutdown here: the pool belongs to MiliExecutor and is closed once,
+        // globally, by MiliExecutor.shutdownAll().
         closed = true;
         // Mili end
     }
@@ -127,15 +120,8 @@ public final class RustScope implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
         }
-        executor.shutdown();
-        try {
-            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
-                executor.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            executor.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
+        // No executor shutdown here: the pool belongs to MiliExecutor and is closed once,
+        // globally, by MiliExecutor.shutdownAll().
         closed = true;
         // Mili end
     }

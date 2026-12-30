@@ -67,28 +67,40 @@ Mili/
 ├── mili-rust/         # Rust 原生优化模块
 │   ├── src/main/java/ #   JNI Java 侧（RustBridge.java, TomlConfigData.java）
 │   └── src/rust/src/  #   Rust 源码（4 个 .rs 文件）
-├── folia-server/      # Folia 上游子模块（应用 minecraft-patches 后得到 folia-server 源码，勿直接提交）
-└── luminol-api/       # 遗留 Luminol/Pufferfish/Leaves API，由 mili-api 以 srcDir 方式并入（非独立 Gradle 模块）
+└── folia-server/      # Folia 上游子模块（应用 minecraft-patches 后得到 folia-server 源码，勿直接提交）
 ```
 
-> **注意**：仓库**不存在**独立的 `folia-api/` 目录。Folia API 源码来自 `folia-server` 子模块内部。
-> `mili-api/build.gradle.kts` 里仍写有 `../paper-api` / `../folia-api` 两个 srcDir，但当前没有任何构建任务会生成这两个目录 —— 属已知缺口（见 `docs/COMPONENT_COUPLING_PLAN.md` 3.1）。
+> **注意**：仓库**不存在**独立的 `folia-api/` 目录，Folia API 源码来自 `folia-server` 子模块内部。
+> 原 `luminol-api/` 模块已于 2026-12-20 的双包合并中并入 `mili-api`（`fun.bm.mili.*`），模块目录已删除；
+> `mili-api/build.gradle.kts` 里对应的 `../luminol-api` / `../folia-api` 死引用也已移除。
 
-### Java 包结构（`fun.bm.mili`）
+### Java 包结构（`fun.bm.mili`，2026-12-20 重组后）
 
 | 包 | 说明 |
 |---|------|
+| `api` | 对外 API 接口（TickRegion 系列事件/接口，原 luminol-api） |
 | `bridge` | 区块-区域桥接（ChunkRegionBridge） |
 | `carpet` | Carpet 兼容层（规则同步、计算器兼容、生成优化兼容） |
-| `chunk` | 区块系统（生命周期管理、异步处理、热度追踪、视距优化） |
-| `command` | 命令系统（`/counter` 等） |
+| `chunk` | 区块系统（`ChunkPhase` 管线 + 热度/生命周期/视距三阶段） |
+| `command` | 命令系统（`/counter`、`/miperf` 等） |
 | `config` | 配置模块（function/experiment/optimizations/fixes/misc/carpet） |
+| `enums` / `data` | 枚举与数据载体 |
+| `executor` | **MiliExecutor 统一后台线程池**（唯一允许创建 Mili 线程的地方） |
+| `farm` | 生电开关门控（FarmToggles，TSM/TechMC 的 NMS 挂钩入口） |
+| `functions` | 状态栏等功能实现 |
+| `misc` | 生电优化器等杂项（TechnicalMCOptimizer 等） |
+| `network` | 网络优化（NetworkOptimizer、AsyncKeepaliveManager） |
 | `metrics` | bStats 统计 |
-| `portal` | 传送门管理（配对、原子写入、NPE 防护） |
+| `performance` | TPS 自适应、内存优化、LagRemover 等 |
+| `portal` | 传送门管理 |
 | `protocol` | 协议兼容（CarpetLogger、TISCM） |
-| `rust` | Rust JNI Java 侧工具类（RustSpan, RustCow, RustScope, RustResult, RustOption, RustArena） |
-| `utils` | 工具类（区域调度、网络优化、内存管理、村民、并发数据结构等） |
-| `villager` | 村民优化器 |
+| `region` | 区域调度/均衡（RegionBalancer、SmartRegionManager、CrossRegionHelper…） |
+| `entity` | 实体密度/脏标记/异步寻路 |
+| `player` | 玩家热力图、I18n、随机资料池 |
+| `rust` | Rust JNI Java 侧工具类 |
+| `scheduler` | CIS 自研区域运行时（MiliSchedulerImpl + FoliaSchedulerAdapter） |
+| `utils` | 仅剩 `dialog`、`thread` 等子包；通用工具已按域拆入上表各包 |
+| `villager` | 村民优化器（VillagerOptimizer + EventHandler + RestockProcessor） |
 
 ### Rust 模块（`mili-rust/src/rust/src/`）
 
