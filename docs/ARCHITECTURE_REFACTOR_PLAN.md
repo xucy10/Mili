@@ -22,7 +22,7 @@
 **验证状态（2026-12-20 收口）**：
 - `:mili-server:compileJava --rerun-tasks` **BUILD SUCCESSFUL**；全部 **165** 个补丁 hunk 校验通过；CI 护栏（patchesDir + srcDir）全绿。
 - **补丁链重放已闭环**：本机跑不了完整 `applyAllPatches`（vineflower 反编译 JVM native OOM），改用等价的反向回放校验——把当前生成树（= 正序应用后的最终态）倒序执行 `git apply -R`，全部干净回退即证明正序链可应用。结果：NMS **129/129**、框架 **24/24**、API **12/12**。
-- 复现工具：[scripts/verify_patch_replay.py](../scripts/verify_patch_replay.py)，`python3 scripts/verify_patch_replay.py --preset all`（只读树的副本，不碰工作区；副本留在 `.tmp-replay/` 由使用者自行删除）。
+- 复现工具：`scripts/verify_patch_replay.py`，运行 `python3 scripts/verify_patch_replay.py --preset all`（只读树的副本，不碰工作区；副本留在 `.tmp-replay/` 由使用者自行删除）。
 - 剩余未验证：CI 实跑与真实服务端启动/联机（本机内存不足以起服）。
 
 ---
