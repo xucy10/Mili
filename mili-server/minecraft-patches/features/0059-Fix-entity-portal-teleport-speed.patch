@@ -5,10 +5,10 @@ Subject: [PATCH] Fix entity portal-teleport speed
 
 
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 8e7112091619e8223b990a334d39e995a5140a0b..f9a23885d3681f9e0c79666da6b72f178545e829 100644
+index 61a11794b7f621d2ad1a6b492dac9cfbe731c5b2..479ef45d3713cc1289c4098fefdc38e4912c8e34 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -1504,7 +1504,27 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1505,7 +1505,27 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          foliaProfiler.startTimer(timerId);
          try {
          // Folia end - profiler
@@ -36,7 +36,7 @@ index 8e7112091619e8223b990a334d39e995a5140a0b..f9a23885d3681f9e0c79666da6b72f17
          entity.tick();
          // Folia start - region threading
          if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(entity)) {
-@@ -1515,6 +1535,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1516,6 +1536,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              // portalled
              return;
          }

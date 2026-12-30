@@ -13,7 +13,7 @@ index 21f2b9866e1cf36421e10a945fb6fbaa251009ed..08bccc30a1147603eacf3ac1e42282c4
          TitleCommand.register(this.dispatcher, context);
          //TriggerCommand.register(this.dispatcher); // Folia - region threading - TODO later
 -        //WaypointCommand.register(this.dispatcher, context); // Folia - region threading - TODO later
-+        if (fun.bm.mili.config.modules.experiment.CommandConfig.waypointsAndWaypointCommand) WaypointCommand.register(this.dispatcher, context); // Folia - region threading - TODO later // Luminol - Restore waypoints
++        if (me.earthme.luminol.config.modules.experiment.CommandConfig.waypointsAndWaypointCommand) WaypointCommand.register(this.dispatcher, context); // Folia - region threading - TODO later // Luminol - Restore waypoints
          WeatherCommand.register(this.dispatcher);
          WorldBorderCommand.register(this.dispatcher);
          if (JvmProfiler.INSTANCE.isAvailable()) {
@@ -33,7 +33,7 @@ index 4ba6a1f733746df1b80a99c44a545ac33aad6852..4e5ee35bcc7a9d9dc188982951fcac64
                      level.players().forEach(waypointManager::updatePlayer);
                  } else {
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index dd33558742af12a8142d6bae3215db58eb486c0d..3a46fb1665f84a11df59b51a2b1b75db149eb2c0 100644
+index 07986be45015ae860730fad580b16fc66619725b..34b726de8905feddf107b2eba047f1804bda266a 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -685,7 +685,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -42,7 +42,7 @@ index dd33558742af12a8142d6bae3215db58eb486c0d..3a46fb1665f84a11df59b51a2b1b75db
          this.gameEventDispatcher = new GameEventDispatcher(this);
 -        this.waypointManager = new ServerWaypointManager(this); // Paper - optimize ServerWaypointManager with locator bar disabled
 +        //this.waypointManager = new ServerWaypointManager(this); // Paper - optimize ServerWaypointManager with locator bar disabled // Luminol - Restore waypoints
-+        this.waypointManager = new fun.bm.mili.misc.FoliaServerWaypointManager(this); // Luminol - Restore waypoints
++        this.waypointManager = new me.earthme.luminol.utils.FoliaServerWaypointManager(this); // Luminol - Restore waypoints
          this.environmentAttributes = EnvironmentAttributeSystem.builder().addDefaultLayers(this).build();
          //this.updateSkyBrightness(); // Folia - region threading - delay until first tick
          // Paper start - rewrite chunk system

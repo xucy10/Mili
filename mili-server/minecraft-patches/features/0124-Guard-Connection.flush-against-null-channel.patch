@@ -11,11 +11,10 @@ flush() so every entry point (flushChannel, tickChildren resumeFlushing,
 future callers) is safe for channelless connections.
 
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
+index 848967dbe41694411603ef369cfdc3a0b00240d3..aa373a157bfec40339315b7506b691f59448f93d 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
-@@ -652,9 +652,10 @@
-         }
+@@ -529,6 +529,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
      }
  
      private void flush() {
@@ -23,8 +22,3 @@ index 0000000000000000000000000000000000000000..00000000000000000000000000000000
          if (this.channel.eventLoop().inEventLoop()) {
              this.channel.flush();
          } else {
-             this.channel.eventLoop().execute(() -> this.channel.flush());
-         }
--- 
-2.39.5
-

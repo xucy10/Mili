@@ -284,10 +284,10 @@ index 37c9f983ae89c497f44a1b7967d741abf909e0a0..d7fb2505f2a86ca0d81f144624ef2e1a
  
              this.setListData(players);
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index ad50c337b7c5a10a72aae406af500c1f7fcf55d1..6129a2ff0e32b8c5c6901e8340573c03551c9fef 100644
+index 6b3cbb408c00a2019f04ec47bd175f8cb5caecfc..b2ccca626c359709788a83d1010f7a7de2d92d50 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -3094,7 +3094,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3095,7 +3095,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              if (entity instanceof ServerPlayer player) {
                  ServerLevel.this.players.add(player);
                  // Leaves start - skip
@@ -296,7 +296,7 @@ index ad50c337b7c5a10a72aae406af500c1f7fcf55d1..6129a2ff0e32b8c5c6901e8340573c03
                      ServerLevel.this.realPlayers.add(player);
                  }
                  // Leaves end - skip
-@@ -3180,7 +3180,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3181,7 +3181,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              if (entity instanceof ServerPlayer player) {
                  ServerLevel.this.players.remove(player);
                  // Leaves start - skip

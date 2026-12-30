@@ -27,10 +27,10 @@ index 012e1a154407bd2e80324f110e4573be2102b114..d3394076bb780947af59c07c2cbe512b
          this.wireHandler = new alternate.current.wire.WireHandler(world);
          this.turbo = new io.papermc.paper.redstone.RedstoneWireTurbo((RedStoneWireBlock)Blocks.REDSTONE_WIRE);
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index b2bea0d22ad49099583e1a1231f4edabfcdc2fc8..8f742e14781e34b30d5d44b602e730031b24e594 100644
+index 9190c3ba0ba4511f354a343dc304bd9830aeb3fa..2545006328361d56ae688ffa9ddb2450cf440cf0 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -980,12 +980,16 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -981,12 +981,16 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          // Paper - rewrite chunk system
          profiler.pop();
          profiler.push("debugSynchronizers");

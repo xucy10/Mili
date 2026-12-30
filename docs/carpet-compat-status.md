@@ -3,7 +3,7 @@
 本文档汇总 Mili 当前实现或映射的 Carpet 规则与 TIS/AMS 扩展。用作快速兼容性参考。
 
 > 最近一次全量核对：2026-12-26（分支 `ver/26.2`）。核对方式见文末「核对方法」，结论均基于代码检索而非记忆。
-> 本轮已接线 `farmlandTrampledDisabled` / `preventEndSpikeRespawn`（补丁 `0131`/`0132`），清理 4 处冗余死转发，并新增 CI 护栏 `scripts/check_carpet_config_refs.sh`。
+> 本轮已接线 `farmlandTrampledDisabled` / `preventEndSpikeRespawn`（改动在源码仓库提交后由 `rebuildMinecraftFeaturePatches` 导出为 feature 补丁，编号随每次 rebuild 变化），清理 4 处冗余死转发，并新增 CI 护栏 `scripts/check_carpet_config_refs.sh`。
 
 状态标记：
 - **Mapped**：行为已由 Mili 现有实现接管，开关可改变行为
@@ -75,8 +75,8 @@
 | `betterCraftableDispenser` | Mapped | 同上 |
 | `carpetAlwaysSetDefault` | Equivalent | 加载器预写默认值的兼容标志，无运行时行为 |
 | `ctrlQCraftingFix` | Equivalent | 上游菜单已修复，规则仅为兼容标志 |
-| `farmlandTrampledDisabled` | Mapped | `FarmlandBlock#fallOn` 实体踩踏路径早返回（补丁 `0131`）；干旱/无法存活路径不受影响 |
-| `preventEndSpikeRespawn` | Mapped | `DragonRespawnStage#SUMMONING_PILLARS` 跳过柱子重建（补丁 `0132`） |
+| `farmlandTrampledDisabled` | Mapped | `FarmlandBlock#fallOn` 实体踩踏路径早返回；干旱/无法存活路径不受影响 |
+| `preventEndSpikeRespawn` | Mapped | `DragonRespawnStage.SUMMONING_PILLARS` 跳过柱子重建 |
 | `optimizedFastEntityMovement` | Equivalent | Moonrise/Paper 始终启用，规则仅为兼容标志 |
 | `optimizedHardHitBoxEntityCollision` | Equivalent | 同上 |
 
@@ -116,8 +116,8 @@
 
 | 规则 | 行为 | 挂点 | 补丁 |
 |---|---|---|---|
-| `farmlandTrampledDisabled` | 实体踩踏不再把耕地变成泥土；干旱/无法存活路径不受影响 | `FarmlandBlock#fallOn` → `turnToDirt(entity, ...)` 之前早返回 | `0131` |
-| `preventEndSpikeRespawn` | 龙复活跳过黑曜石柱的清除+重建；水晶光束与复活流程照常推进 | `DragonRespawnStage.SUMMONING_PILLARS` 的 endOfBeam 分支早返回 | `0132` |
+| `farmlandTrampledDisabled` | 实体踩踏不再把耕地变成泥土；干旱/无法存活路径不受影响 | `FarmlandBlock#fallOn` → `turnToDirt(entity, ...)` 之前早返回 | feature 补丁（提交导出） |
+| `preventEndSpikeRespawn` | 龙复活跳过黑曜石柱的清除+重建；水晶光束与复活流程照常推进 | `DragonRespawnStage.SUMMONING_PILLARS` 的 endOfBeam 分支早返回 | feature 补丁（提交导出） |
 
 ### 5. 冗余转发（已清理，2026-12-26）
 
@@ -159,7 +159,7 @@ bash scripts/check_carpet_config_refs.sh
 ### 7. 2026-12-26 P0/P1 批次（已落地并通过回放校验）
 
 P0+P1 候选全部处理完毕：9 条接线生效，1 条经核实为「上游已内置」改作协议标志。补丁：
-`0133`（8 个 NMS 文件）、`0134`（chunkTickSpeed）、`0135`（hopperXpCounters）；`/lifetime`
+P0/P1 批次与 `/bot gui` 一并落在同一个源码提交里，由 rebuild 导出为单个 feature 补丁（末位编号随 rebuild 变化）；`/lifetime`
 与 `/xcounter` 及其余辅助类位于框架层，无 NMS 补丁。
 
 | 规则 | 作用 | 挂点 / 实现 |

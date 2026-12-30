@@ -5,10 +5,10 @@ Subject: [PATCH] Fix possible delayed POI updates while block updating
 
 
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index f9a23885d3681f9e0c79666da6b72f178545e829..bdd978f54743a543cf8be94a05d928f82716ff6f 100644
+index 479ef45d3713cc1289c4098fefdc38e4912c8e34..f4f829381768ae4ffb56d74309f53a9391ee9ca8 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -2579,11 +2579,12 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2580,11 +2580,12 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          Optional<Holder<PoiType>> newType = PoiTypes.forState(newState);
          if (!Objects.equals(oldType, newType)) {
              BlockPos immutable = pos.immutable();

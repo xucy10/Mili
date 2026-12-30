@@ -1,0 +1,2152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xucy10 <xucy0609@gmail.com>
+Date: Wed, 30 Dec 2026 21:20:32 +0800
+Subject: [PATCH] Mili: pending source changes (Carpet P0/P1 wiring, /bot gui
+ support, accumulated refactor leftovers)
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java b/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
+index 09e1d701038042052fcbde4b4686da5d6a15f695..03b31f47fa6c2a19cc33903dcffa3fefa870643a 100644
+--- a/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
++++ b/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
+@@ -2098,9 +2098,9 @@ public final class CollisionUtil {
+     // Leaves start - Configurable collision behavior
+     private static boolean shouldSkip(AABB aabb, VoxelShape blockCollision, AABB singleAABB) {
+         boolean isBlockShape = blockCollision == Shapes.block();
+-        return switch (me.earthme.luminol.config.modules.fixes.CollisionBehaviorConfig.behaviorMode) {
+-            case me.earthme.luminol.enums.EnumCollisionBehaviorMode.VANILLA -> !voxelShapeIntersectVanilla(aabb, singleAABB);
+-            case me.earthme.luminol.enums.EnumCollisionBehaviorMode.PAPER -> !voxelShapeIntersect(aabb, singleAABB);
++        return switch (fun.bm.mili.config.modules.fixes.CollisionBehaviorConfig.behaviorMode) {
++            case fun.bm.mili.enums.EnumCollisionBehaviorMode.VANILLA -> !voxelShapeIntersectVanilla(aabb, singleAABB);
++            case fun.bm.mili.enums.EnumCollisionBehaviorMode.PAPER -> !voxelShapeIntersect(aabb, singleAABB);
+             default -> isBlockShape && !voxelShapeIntersectVanilla(aabb, singleAABB) || !isBlockShape && !voxelShapeIntersect(aabb, singleAABB);
+             // All other value as BLOCK_SHAPE_VANILLA to process
+         };
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index 6e1c2dcb1ef0b496e3d3bca9353d070488d16f44..d111365797b24972613a90e506c73c23b2fb0993 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -86,7 +86,7 @@ public final class ActivationRange {
+     private static final java.util.concurrent.ThreadLocalRandom wakeUpDurationRandom = java.util.concurrent.ThreadLocalRandom.current();
+ 
+     private static int getWakeUpDurationWithVariance(Entity entity, int wakeUpDuration) {
+-        double deviation = me.earthme.luminol.config.modules.optimizations.GaleVariableEntityWakeupConfig.entityWakeUpDurationRatioStandardDeviation;
++        double deviation = fun.bm.mili.config.modules.optimizations.GaleVariableEntityWakeupConfig.entityWakeUpDurationRatioStandardDeviation;
+         if (deviation <= 0) {
+             return wakeUpDuration;
+         }
+diff --git a/io/papermc/paper/threadedregions/FoliaWatchdogThread.java b/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
+index fe1560579f9c9572082d52cf910f5916957f5601..fa27e8ae532efee2a017d4f7866611cbce5aeb45 100644
+--- a/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
++++ b/io/papermc/paper/threadedregions/FoliaWatchdogThread.java
+@@ -65,7 +65,7 @@ public final class FoliaWatchdogThread extends Thread {
+ 
+             for (final RunningTick tick : ticks) {
+                 final long elapsed = now - tick.lastPrint;
+-                if (elapsed <= TimeUnit.MILLISECONDS.toNanos(me.earthme.luminol.config.modules.misc.FoliaWatchogConfig.tickRegionTimeOutMs)) { // Luminol - Add config for watchdog timeout
++                if (elapsed <= TimeUnit.MILLISECONDS.toNanos(fun.bm.mili.config.modules.misc.FoliaWatchogConfig.tickRegionTimeOutMs)) { // Luminol - Add config for watchdog timeout
+                     continue;
+                 }
+                 tick.lastPrint = now;
+diff --git a/io/papermc/paper/threadedregions/RegionizedWorldData.java b/io/papermc/paper/threadedregions/RegionizedWorldData.java
+index 84230c6bb51d96ee49419d966872862e2093c4fb..a679a7dae9d4671a0f6a6e1b69b72d35d6e69305 100644
+--- a/io/papermc/paper/threadedregions/RegionizedWorldData.java
++++ b/io/papermc/paper/threadedregions/RegionizedWorldData.java
+@@ -538,20 +538,20 @@ public final class RegionizedWorldData {
+     public final Map<Long, ChunkSectionItemEntityMovementTracker> itemEntityMovementTrackerMap = new it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap<>();
+     // Luminol end
+     // Luminol start - Portal rate limiter
+-    public final me.earthme.luminol.utils.RateThrottler portalRateThrottler = new me.earthme.luminol.utils.RateThrottler();
+-    public final net.objecthunter.exp4j.Expression portalRateCapExpression = me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.getExpressionIfConfigured();
++    public final fun.bm.mili.misc.RateThrottler portalRateThrottler = new fun.bm.mili.misc.RateThrottler();
++    public final net.objecthunter.exp4j.Expression portalRateCapExpression = fun.bm.mili.config.modules.function.PortalRateLimiterConfig.getExpressionIfConfigured();
+ 
+     private int computePortalRateCap() {
+         // expression mode is disabled
+         if (this.portalRateCapExpression == null) {
+-            return me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.maxPortalTeleportsPerTick;
++            return fun.bm.mili.config.modules.function.PortalRateLimiterConfig.maxPortalTeleportsPerTick;
+         }
+ 
+         final int tickingEntityCount = this.entityTickList.size();
+         final int tickingChunkCount = this.tickingChunks.size();
+         final int playerCount = this.localPlayers.size();
+ 
+-        return me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.computeExpression(
++        return fun.bm.mili.config.modules.function.PortalRateLimiterConfig.computeExpression(
+                 this.portalRateCapExpression,
+                 tickingEntityCount,
+                 tickingChunkCount,
+@@ -559,7 +559,7 @@ public final class RegionizedWorldData {
+         );
+     }
+     public boolean isPortalTeleportationOutOfRate() {
+-        if (!me.earthme.luminol.config.modules.function.PortalRateLimiterConfig.enabled) {
++        if (!fun.bm.mili.config.modules.function.PortalRateLimiterConfig.enabled) {
+             return false;
+         }
+ 
+@@ -584,7 +584,7 @@ public final class RegionizedWorldData {
+ 
+         // Mili start - Global Entities Counter
+         if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {
+-            uniqueId = fun.bm.mili.utils.EntitiesCounterUtil.generateUniqueId();
++            uniqueId = fun.bm.mili.entity.EntitiesCounterUtil.generateUniqueId();
+             underGlobalEntitiesCounter = true;
+         }
+         // Mili end - Global Entities Counter
+diff --git a/io/papermc/paper/threadedregions/ThreadedRegionizer.java b/io/papermc/paper/threadedregions/ThreadedRegionizer.java
+index a346b96500ae859e9469c80e2ff6b39c4d3d0b52..224f39ab2334c25b2f845737f543544a48d7bff7 100644
+--- a/io/papermc/paper/threadedregions/ThreadedRegionizer.java
++++ b/io/papermc/paper/threadedregions/ThreadedRegionizer.java
+@@ -43,7 +43,7 @@ public final class ThreadedRegionizer<R extends ThreadedRegionizer.ThreadedRegio
+     private final RegionCallbacks<R, S> callbacks;
+     private final StampedLock regionLock = new StampedLock();
+     private Thread writeLockOwner;
+-    public final me.earthme.luminol.api.ThreadedRegionizer threadedRegionizerAPI; // Luminol - Tick region API
++    public final fun.bm.mili.api.ThreadedRegionizer threadedRegionizerAPI; // Luminol - Tick region API
+ 
+     /*
+     static final record Operation(String type, int chunkX, int chunkZ) {}
+@@ -73,7 +73,7 @@ public final class ThreadedRegionizer<R extends ThreadedRegionizer.ThreadedRegio
+         this.world = world;
+         this.callbacks = callbacks;
+         //this.loadTestData();
+-        this.threadedRegionizerAPI = new me.earthme.luminol.api.impl.ThreadedRegionizerImpl(this.world); // Luminol - Tick region API
++        this.threadedRegionizerAPI = new fun.bm.mili.api.impl.ThreadedRegionizerImpl(this.world); // Luminol - Tick region API
+     }
+ 
+     /*
+@@ -695,7 +695,7 @@ public final class ThreadedRegionizer<R extends ThreadedRegionizer.ThreadedRegio
+ 
+         private final ReferenceOpenHashSet<ThreadedRegion<R, S>> mergeIntoLater = new ReferenceOpenHashSet<>();
+         private final ReferenceOpenHashSet<ThreadedRegion<R, S>> expectingMergeFrom = new ReferenceOpenHashSet<>();
+-        public final me.earthme.luminol.api.ThreadedRegion threadedRegionAPI = new me.earthme.luminol.api.impl.ThreadedRegionImpl((ThreadedRegion<TickRegions.TickRegionData, TickRegions.TickRegionSectionData>) this); // Luminol - Tickregion API
++        public final fun.bm.mili.api.ThreadedRegion threadedRegionAPI = new fun.bm.mili.api.impl.ThreadedRegionImpl((ThreadedRegion<TickRegions.TickRegionData, TickRegions.TickRegionSectionData>) this); // Luminol - Tickregion API
+ 
+         public ThreadedRegion(final ThreadedRegionizer<R, S> regioniser) {
+             this.regioniser = regioniser;
+diff --git a/io/papermc/paper/threadedregions/TickRegionScheduler.java b/io/papermc/paper/threadedregions/TickRegionScheduler.java
+index 47e4e374a08266d07b784f9bfdb8b017cc7eb76e..b80e9ac53d41e1b466b495a419dde40f1cd9b467 100644
+--- a/io/papermc/paper/threadedregions/TickRegionScheduler.java
++++ b/io/papermc/paper/threadedregions/TickRegionScheduler.java
+@@ -68,7 +68,7 @@ public final class TickRegionScheduler {
+             public Thread newThread(final Runnable run) {
+                 // Luminol start - cpu affinity
+                 final Runnable actualRun;
+-                if (me.earthme.luminol.config.modules.optimizations.CpuAffinityConfig.cpuAffinityEnabled) {
++                if (fun.bm.mili.config.modules.optimizations.CpuAffinityConfig.cpuAffinityEnabled) {
+                     actualRun = new Runnable() {
+                         private boolean affinitySet = false;
+ 
+@@ -76,7 +76,7 @@ public final class TickRegionScheduler {
+                         public void run() {
+                             if (!this.affinitySet) {
+                                 this.affinitySet = true;
+-                                net.openhft.affinity.Affinity.setAffinity(me.earthme.luminol.config.modules.optimizations.CpuAffinityConfig.tickRegionAffinityBitSet);
++                                net.openhft.affinity.Affinity.setAffinity(fun.bm.mili.config.modules.optimizations.CpuAffinityConfig.tickRegionAffinityBitSet);
+                             }
+                             run.run();
+                         }
+diff --git a/io/papermc/paper/threadedregions/TickRegions.java b/io/papermc/paper/threadedregions/TickRegions.java
+index 7a433ee0cb3b925edf728d3f3eb9b954f1ae5d0f..055e3f2222a4700a43030f4b4c50a94f86b4429a 100644
+--- a/io/papermc/paper/threadedregions/TickRegions.java
++++ b/io/papermc/paper/threadedregions/TickRegions.java
+@@ -156,7 +156,7 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+         private final AtomicInteger entityCount = new AtomicInteger();
+         private final AtomicInteger playerCount = new AtomicInteger();
+         private final AtomicInteger chunkCount = new AtomicInteger();
+-        public final me.earthme.luminol.api.RegionStats regionStatsAPI = new me.earthme.luminol.api.impl.RegionStatsImpl(this); // Luminol - Tickregion API
++        public final fun.bm.mili.api.RegionStats regionStatsAPI = new fun.bm.mili.api.impl.RegionStatsImpl(this); // Luminol - Tickregion API
+ 
+         public int getEntityCount() {
+             return this.entityCount.get();
+@@ -209,7 +209,7 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+         public long lastSavedTime = 0L; // Leaves - last saved time
+ 
+         public volatile ca.spottedleaf.leafprofiler.RegionizedProfiler.Handle profiler; // Folia - profiler
+-        public final me.earthme.luminol.api.TickRegionData tickRegionDataAPI = new me.earthme.luminol.api.impl.TickRegionDataImpl(this); // Luminol - Tickregion API
++        public final fun.bm.mili.api.TickRegionData tickRegionDataAPI = new fun.bm.mili.api.impl.TickRegionDataImpl(this); // Luminol - Tickregion API
+ 
+         private TickRegionData(final ThreadedRegionizer.ThreadedRegion<TickRegionData, TickRegionSectionData> region) {
+             this.region = region;
+diff --git a/io/papermc/paper/threadedregions/commands/CommandServerHealth.java b/io/papermc/paper/threadedregions/commands/CommandServerHealth.java
+index dbfafc4d399c75c7e217989de0e1603578a13293..9cfe0090ae75bf59c8eed32715a087802927dc8a 100644
+--- a/io/papermc/paper/threadedregions/commands/CommandServerHealth.java
++++ b/io/papermc/paper/threadedregions/commands/CommandServerHealth.java
+@@ -38,7 +38,7 @@ import java.lang.management.RuntimeMXBean;
+ import org.jetbrains.annotations.NotNull;
+ // Luminol end
+ // Mili start - i18n for /tps output
+-import fun.bm.mili.utils.MiliI18n;
++import fun.bm.mili.misc.MiliI18n;
+ // Mili end
+ 
+ public final class CommandServerHealth extends Command {
+diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
+index 08bccc30a1147603eacf3ac1e42282c44b180a55..81c5441edbd8c2e80bf17ff7b769fa7dac133eaf 100644
+--- a/net/minecraft/commands/Commands.java
++++ b/net/minecraft/commands/Commands.java
+@@ -202,7 +202,7 @@ public class Commands {
+         ClearInventoryCommands.register(this.dispatcher, context);
+         //CloneCommands.register(this.dispatcher, context); // Folia - region threading - TODO
+         DamageCommand.register(this.dispatcher, context);
+-        if(me.earthme.luminol.config.modules.experiment.CommandConfig.data) { // Luminol - Config for data command
++        if(fun.bm.mili.config.modules.experiment.CommandConfig.data) { // Luminol - Config for data command
+         DataCommands.register(this.dispatcher); // Folia - region threading - TODO // Luminol - Config for data command
+         } // Luminol - Config for data command
+         DataPackCommand.register(this.dispatcher, context); // Folia - region threading - TODO // Luminol - Add back read-only datapack command
+@@ -263,7 +263,7 @@ public class Commands {
+         TimeCommand.register(this.dispatcher, context);
+         TitleCommand.register(this.dispatcher, context);
+         //TriggerCommand.register(this.dispatcher); // Folia - region threading - TODO later
+-        if (me.earthme.luminol.config.modules.experiment.CommandConfig.waypointsAndWaypointCommand) WaypointCommand.register(this.dispatcher, context); // Folia - region threading - TODO later // Luminol - Restore waypoints
++        if (fun.bm.mili.config.modules.experiment.CommandConfig.waypointsAndWaypointCommand) WaypointCommand.register(this.dispatcher, context); // Folia - region threading - TODO later // Luminol - Restore waypoints
+         WeatherCommand.register(this.dispatcher);
+         WorldBorderCommand.register(this.dispatcher);
+         if (JvmProfiler.INSTANCE.isAvailable()) {
+diff --git a/net/minecraft/core/component/PatchedDataComponentMap.java b/net/minecraft/core/component/PatchedDataComponentMap.java
+index c993fb9d3ef35b027eb48acea223a411238fa1e7..88a88438e915092b4de5cb92099d65e227b50206 100644
+--- a/net/minecraft/core/component/PatchedDataComponentMap.java
++++ b/net/minecraft/core/component/PatchedDataComponentMap.java
+@@ -137,7 +137,7 @@ public final class PatchedDataComponentMap implements DataComponentMap, org.leav
+     }
+ 
+     private void ensureMapOwnership() {
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.copyOnWrite && this.subscriber != null) this.subscriber.lithium$notify((PatchedDataComponentMap) (Object) this, 0); // Leaves - Lithium Sleeping Block Entity (only notify when actually copying, matches Lithium mixin semantics)
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.copyOnWrite && this.subscriber != null) this.subscriber.lithium$notify((PatchedDataComponentMap) (Object) this, 0); // Leaves - Lithium Sleeping Block Entity (only notify when actually copying, matches Lithium mixin semantics)
+         if (this.copyOnWrite) {
+             this.patch = new Reference2ObjectArrayMap<>(this.patch);
+             this.copyOnWrite = false;
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index aa373a157bfec40339315b7506b691f59448f93d..72d30eb18027db93ab9d9772d40db35b3ef9ceb4 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -258,7 +258,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             if (this.stopReadingPackets) {
+                 return;
+             }
+-            if (!me.earthme.luminol.config.modules.misc.PaperPacketLimiterConfig.forceDisable && (this.allPacketCounts != null || // Luminol - Add config to force disable the packet limiter of Paper
++            if (!fun.bm.mili.config.modules.misc.PaperPacketLimiterConfig.forceDisable && (this.allPacketCounts != null || // Luminol - Add config to force disable the packet limiter of Paper
+                 io.papermc.paper.configuration.GlobalConfiguration.get().packetLimiter.overrides.containsKey(packet.getClass()))) { // Luminol - Add config to force disable the packet limiter of Paper
+                 long time = System.nanoTime();
+                 synchronized (PACKET_LIMIT_LOCK) {
+diff --git a/net/minecraft/network/chat/SignedMessageChain.java b/net/minecraft/network/chat/SignedMessageChain.java
+index 04d543384b0faf59bc37cdbe2327c5026fcf4ac8..78713d1e0f33008d6a55638485c6be32ed2bbb86 100644
+--- a/net/minecraft/network/chat/SignedMessageChain.java
++++ b/net/minecraft/network/chat/SignedMessageChain.java
+@@ -49,7 +49,7 @@ public class SignedMessageChain {
+                     throw new SignedMessageChain.DecodeException(SignedMessageChain.DecodeException.CHAIN_BROKEN);
+                 }
+ 
+-                if (me.earthme.luminol.config.modules.misc.InorderChatConfig.enabled && body.timeStamp().isBefore(SignedMessageChain.this.lastTimeStamp)) { // Luminol - Add config for out-of-order chat checks
++                if (fun.bm.mili.config.modules.misc.InorderChatConfig.enabled && body.timeStamp().isBefore(SignedMessageChain.this.lastTimeStamp)) { // Luminol - Add config for out-of-order chat checks
+                     this.setChainBroken();
+                     throw new SignedMessageChain.DecodeException(SignedMessageChain.DecodeException.OUT_OF_ORDER_CHAT, org.bukkit.event.player.PlayerKickEvent.Cause.OUT_OF_ORDER_CHAT); // Paper - kick event causes
+                 }
+diff --git a/net/minecraft/network/protocol/game/ServerboundChatCommandPacket.java b/net/minecraft/network/protocol/game/ServerboundChatCommandPacket.java
+index 042cb4792b0084f143608f05dd08da133a31e435..c511fe4d132b78ab22bf8ef1e2c0ae308e4bfa68 100644
+--- a/net/minecraft/network/protocol/game/ServerboundChatCommandPacket.java
++++ b/net/minecraft/network/protocol/game/ServerboundChatCommandPacket.java
+@@ -12,7 +12,7 @@ public record ServerboundChatCommandPacket(String command) implements Packet<Ser
+     );
+ 
+     private ServerboundChatCommandPacket(final FriendlyByteBuf input) {
+-        this(me.earthme.luminol.config.modules.fixes.LongCommandSupportConfig.enabled ? input.readUtf() : input.readUtf(MAX_CHAT_PACKET_INPUT_SIZE)); // Paper - limit chat command inputs // Luminol - add support for long command inputs
++        this(fun.bm.mili.config.modules.fixes.LongCommandSupportConfig.enabled ? input.readUtf() : input.readUtf(MAX_CHAT_PACKET_INPUT_SIZE)); // Paper - limit chat command inputs // Luminol - add support for long command inputs
+     }
+ 
+     private void write(final FriendlyByteBuf output) {
+diff --git a/net/minecraft/server/Main.java b/net/minecraft/server/Main.java
+index 4385488983a7544eb6d9193d913dc55294f4620d..c6e4a72db332738ad311837871bc893b01c2d5ea 100644
+--- a/net/minecraft/server/Main.java
++++ b/net/minecraft/server/Main.java
+@@ -110,7 +110,7 @@ public class Main {
+                 JvmProfiler.INSTANCE.start(Environment.SERVER);
+             }
+ 
+-            me.earthme.luminol.config.ConfigManager.initConfigs(); // Luminol - Luminol config
++            fun.bm.mili.config.ConfigManager.initConfigs(); // Luminol - Luminol config
+             io.papermc.paper.plugin.PluginInitializerManager.load(options); // Paper
+             Bootstrap.bootStrap();
+             Bootstrap.validate();
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index a795a899592b55d8f3095ad3469bb799e6f1dd8b..86ad0f3808f72c378b5c3b7badf813fe61909757 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1780,7 +1780,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         // Mili start - dynamic view distance manager tick
+         if (region != null && io.papermc.paper.threadedregions.RegionizedServer.getCurrentTick() % 20 == 0) {
+             try {
+-                fun.bm.mili.utils.DynamicViewDistanceManager.tick();
++                fun.bm.mili.region.DynamicViewDistanceManager.tick();
+             } catch (Exception e) {
+                 LOGGER.warn("Dynamic view distance manager tick failed", e);
+             }
+@@ -2171,7 +2171,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+     }
+ 
+     public String getServerModName() {
+-        return me.earthme.luminol.config.modules.misc.ServerModNameConfig.fakeVanilla ? "vanilla" : me.earthme.luminol.config.modules.misc.ServerModNameConfig.serverModName; // Paper // Luminol - Add config for this
++        return fun.bm.mili.config.modules.misc.ServerModNameConfig.fakeVanilla ? "vanilla" : fun.bm.mili.config.modules.misc.ServerModNameConfig.serverModName; // Paper // Luminol - Add config for this
+     }
+ 
+     public ServerClockManager clockManager() {
+diff --git a/net/minecraft/server/commands/SeedCommand.java b/net/minecraft/server/commands/SeedCommand.java
+index 2042dc0c7046dec25ff46ddd1e5bd45c3358040b..4fe149be307987386b54bd16929222950d821114 100644
+--- a/net/minecraft/server/commands/SeedCommand.java
++++ b/net/minecraft/server/commands/SeedCommand.java
+@@ -14,7 +14,7 @@ public class SeedCommand {
+                 Component seedText = ComponentUtils.copyOnClickText(String.valueOf(seed));
+                 c.getSource().sendSuccess(() -> Component.translatable("commands.seed.success", seedText), false);
+                 // Leaf start - Matter - SecureSeed Command
+-                if (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled) {
++                if (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled) {
+                     su.plo.matter.Globals.setupGlobals(c.getSource().getLevel());
+                     String seedStr = su.plo.matter.Globals.seedToString(su.plo.matter.Globals.worldSeed);
+                     Component featureSeedComponent = ComponentUtils.copyOnClickText(seedStr);
+diff --git a/net/minecraft/server/commands/data/EntityDataAccessor.java b/net/minecraft/server/commands/data/EntityDataAccessor.java
+index 1c7fc913434fd69c0baec72e8816ca2b41d774b9..198cd8344ee5d041ef6131e5e3295535bf4fbd95 100644
+--- a/net/minecraft/server/commands/data/EntityDataAccessor.java
++++ b/net/minecraft/server/commands/data/EntityDataAccessor.java
+@@ -57,7 +57,7 @@ public class EntityDataAccessor implements DataAccessor {
+         try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(this.entity.problemPath(), LOGGER)) {
+             this.entity.load(TagValueInput.create(reporter, this.entity.registryAccess(), tag));
+             this.entity.setUUID(uuid);
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.entity instanceof net.minecraft.world.entity.item.ItemEntity itemEntity) itemEntity.levelCallback.onMove(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.entity instanceof net.minecraft.world.entity.item.ItemEntity itemEntity) itemEntity.levelCallback.onMove(); // Leaves - Lithium Sleeping Block Entity
+         }
+     }
+ 
+diff --git a/net/minecraft/server/dedicated/DedicatedServer.java b/net/minecraft/server/dedicated/DedicatedServer.java
+index f8d0af6473aa3e32408b85a868fb807d9da510e6..ff6e24ef8640852a1610ff07dc1fa9ca997425ca 100644
+--- a/net/minecraft/server/dedicated/DedicatedServer.java
++++ b/net/minecraft/server/dedicated/DedicatedServer.java
+@@ -239,7 +239,7 @@ public class DedicatedServer extends MinecraftServer implements ServerInterface
+         this.paperConfigurations.initializeGlobalConfiguration(this.registryAccess());
+         this.paperConfigurations.initializeWorldDefaultsConfiguration(this.registryAccess());
+         // Paper end - initialize global and world-defaults configuration
+-        me.earthme.luminol.config.ConfigManager.loadConfigFiles(); // Luminol - load config file
++        fun.bm.mili.config.ConfigManager.loadConfigFiles(); // Luminol - load config file
+         if (false) this.server.spark.enableEarlyIfRequested(); // Paper - spark // Luminol - Force disable builtin spark
+         // Paper start - fix converting txt to json file; convert old users earlier after PlayerList creation but before file load/save
+         if (this.convertOldUsers()) {
+@@ -307,7 +307,7 @@ public class DedicatedServer extends MinecraftServer implements ServerInterface
+         String proxyFlavor = (io.papermc.paper.configuration.GlobalConfiguration.get().proxies.velocity.enabled) ? "Velocity" : "BungeeCord";
+         String proxyLink = (io.papermc.paper.configuration.GlobalConfiguration.get().proxies.velocity.enabled) ? "https://docs.papermc.io/velocity/security" : "http://www.spigotmc.org/wiki/firewall-guide/";
+         // Paper end - Add Velocity IP Forwarding Support
+-        if (!this.usesAuthentication() && !me.earthme.luminol.config.modules.misc.DisableWarningConfig.disableOfflineModeWarning) { //Luminol - Add config for offline mod warning
++        if (!this.usesAuthentication() && !fun.bm.mili.config.modules.misc.DisableWarningConfig.disableOfflineModeWarning) { //Luminol - Add config for offline mod warning
+             LOGGER.warn("**** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!");
+             LOGGER.warn("The server will make no attempt to authenticate usernames. Beware.");
+             // Spigot start
+diff --git a/net/minecraft/server/dedicated/DedicatedServerProperties.java b/net/minecraft/server/dedicated/DedicatedServerProperties.java
+index 8c0bee7856c8ac62880038770c2f430ecd6c44d9..2d338ab2a303fb03e42f52e0a9bea057b745e3ed 100644
+--- a/net/minecraft/server/dedicated/DedicatedServerProperties.java
++++ b/net/minecraft/server/dedicated/DedicatedServerProperties.java
+@@ -140,7 +140,7 @@ public class DedicatedServerProperties extends Settings<DedicatedServerPropertie
+         boolean generateStructures = this.get("generate-structures", true);
+         long seed = WorldOptions.parseSeed(levelSeed).orElse(WorldOptions.randomSeed());
+         // Leaf start - Matter - Secure Seed
+-        if (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled) {
++        if (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled) {
+             String featureSeedStr = this.get("feature-level-seed", "");
+             long[] featureSeed = su.plo.matter.Globals.parseSeed(featureSeedStr)
+                     .orElse(su.plo.matter.Globals.createRandomWorldSeed());
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index e837b367c87b51ed0cc48ca525cba75038e9f574..6c40776bf09c908d3f1e190599a533d5431ca18b 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -517,7 +517,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+             if (regionizedWorldData != null) {
+                 if (regionizedWorldData.underGlobalEntitiesCounter) {
+                     if (regionizedWorldData.getLocalPlayers().isEmpty()) {
+-                        fun.bm.mili.utils.EntitiesCounterUtil.onWorldDataUnload(level, regionizedWorldData.uniqueId);
++                        fun.bm.mili.entity.EntitiesCounterUtil.onWorldDataUnload(level, regionizedWorldData.uniqueId);
+                         regionizedWorldData.underGlobalEntitiesCounter = false;
+                     }
+                 } else {
+@@ -594,7 +594,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         } else {
+             // Mili start - Global Entities Counter
+             if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {
+-                spawnCookie = fun.bm.mili.utils.EntitiesCounterUtil.runRemainingTasks(level, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
++                spawnCookie = fun.bm.mili.entity.EntitiesCounterUtil.runRemainingTasks(level, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
+             } else {
+             spawnCookie = NaturalSpawner.createState(chunkCount, regionizedWorldData.getLoadedEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false); // Folia - region threading - note: function only cares about loaded entities, doesn't need all
+             }
+@@ -605,6 +605,10 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         regionizedWorldData.lastSpawnState = spawnCookie; // Folia - region threading
+         boolean doMobSpawning = this.level.getGameRules().get(GameRules.SPAWN_MOBS) && !this.level.getLocalPlayers().isEmpty(); // CraftBukkit // Folia - region threading
+         int tickSpeed = this.level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
++        // Mili start - Carpet: chunkTickSpeed scales the per-chunk chunk-tick rate (0 disables)
++        int miliChunkTickSpeed = Math.clamp(fun.bm.mili.carpet.config.modules.GeneralCompatConfig.chunkTickSpeed, 0, Integer.MAX_VALUE);
++        tickSpeed = (int) Math.min((long) tickSpeed * miliChunkTickSpeed, Integer.MAX_VALUE);
++        // Mili end
+         List<MobCategory> spawningCategories;
+         if (spawnCookie != null && doMobSpawning && (this.spawnEnemies || this.spawnFriendlies)) { // Paper // Mili - Global Entities Counter
+             // Paper start - PlayerNaturallySpawnCreaturesEvent
+@@ -662,9 +666,11 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     ) {
+         ChunkPos chunkPos = chunk.getPos();
+         chunk.incrementInhabitedTime(timeDiff);
+-        if (true) { // Paper - rewrite chunk system
++        // Mili start - Carpet: chunkTickSpeed also scales the thunder roll count
++        for (int i = 0; i < Math.clamp(fun.bm.mili.carpet.config.modules.GeneralCompatConfig.chunkTickSpeed, 0, Integer.MAX_VALUE); i++) {
+             this.level.tickThunder(chunk);
+         }
++        // Mili end
+ 
+         if (spawnCookie != null && !spawningCategories.isEmpty()) { // Mili - Global Entities Counter
+             if (this.level.getWorldBorder().isWithinBounds(chunkPos)) { // Paper - rewrite chunk system
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 2591874943c6aa7729f4536e7908e6145b513728..80ca832a7286daa1a6fc62efecde185c2d896aa8 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -687,7 +687,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         this.sleepStatus = new SleepStatus();
+         this.gameEventDispatcher = new GameEventDispatcher(this);
+         //this.waypointManager = new ServerWaypointManager(this); // Paper - optimize ServerWaypointManager with locator bar disabled // Luminol - Restore waypoints
+-        this.waypointManager = new me.earthme.luminol.utils.FoliaServerWaypointManager(this); // Luminol - Restore waypoints
++        this.waypointManager = new fun.bm.mili.misc.FoliaServerWaypointManager(this); // Luminol - Restore waypoints
+         this.environmentAttributes = EnvironmentAttributeSystem.builder().addDefaultLayers(this).build();
+         //this.updateSkyBrightness(); // Folia - region threading - delay until first tick
+         // Paper start - rewrite chunk system
+@@ -821,7 +821,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         if (fun.bm.mili.config.modules.experiment.GlobalEntitiesCounter.enabled) {
+             io.papermc.paper.threadedregions.RegionizedWorldData data = this.getCurrentWorldData();
+             if (data != null && data.underGlobalEntitiesCounter) {
+-                fun.bm.mili.utils.EntitiesCounterUtil.tick(this, data.uniqueId, (ca.spottedleaf.moonrise.common.list.ReferenceList<Entity>) data.getLoadedEntities(), data.spawnChunkTracker);
++                fun.bm.mili.entity.EntitiesCounterUtil.tick(this, data.uniqueId, (ca.spottedleaf.moonrise.common.list.ReferenceList<Entity>) data.getLoadedEntities(), data.spawnChunkTracker);
+             }
+         }
+         // Mili end - Global Entities Counter
+@@ -829,7 +829,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         if (fun.bm.mili.config.modules.experiment.CrossRegionHelperConfig.enabled) {
+             io.papermc.paper.threadedregions.RegionizedWorldData data = this.getCurrentWorldData();
+             if (data != null) {
+-                fun.bm.mili.utils.CrossRegionHelper.onRegionTick(this, data);
++                fun.bm.mili.region.CrossRegionHelper.onRegionTick(this, data);
+             }
+         }
+         // Mili end - Cross Region Helper
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 9b45ec8d09d3cf8cdc3f592d2a77a22faec3414c..62e0579135e46f77b7afa85f8b1690933bff410f 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -1797,7 +1797,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+                         respawnComplete.accept(ServerPlayer.this);
+                     }
+                     // Luminol - Add missing teleportation apis
+-                    new me.earthme.luminol.api.entity.player.PostPlayerRespawnEvent(ServerPlayer.this.getBukkitEntity()).callEvent();
++                    new fun.bm.mili.api.entity.player.PostPlayerRespawnEvent(ServerPlayer.this.getBukkitEntity()).callEvent();
+                     // Luminol end
+                 }
+             );
+diff --git a/net/minecraft/server/level/TicketType.java b/net/minecraft/server/level/TicketType.java
+index 083a82b5200a251e85f155d1df016cd8b4f18db5..29f5703baee2ca144c8e1fa3392316e161cce52f 100644
+--- a/net/minecraft/server/level/TicketType.java
++++ b/net/minecraft/server/level/TicketType.java
+@@ -60,7 +60,7 @@ public final class TicketType<T> implements ca.spottedleaf.moonrise.patches.chun
+     public static final TicketType PLAYER_LOADING = register("player_loading", NO_TIMEOUT, FLAG_LOADING);
+     public static final TicketType PLAYER_SIMULATION = register("player_simulation", NO_TIMEOUT, FLAG_SIMULATION | FLAG_KEEP_DIMENSION_ACTIVE);
+     public static final TicketType FORCED = register("forced", NO_TIMEOUT, FLAG_PERSIST | FLAG_LOADING | FLAG_SIMULATION | FLAG_KEEP_DIMENSION_ACTIVE);
+-    public static final TicketType PORTAL = register("portal", 300L, me.earthme.luminol.config.modules.misc.SavePortalTicketsConfig.doSave ? FLAG_PERSIST | FLAG_LOADING | FLAG_SIMULATION | FLAG_KEEP_DIMENSION_ACTIVE : FLAG_LOADING | FLAG_SIMULATION | FLAG_KEEP_DIMENSION_ACTIVE);
++    public static final TicketType PORTAL = register("portal", 300L, fun.bm.mili.config.modules.misc.SavePortalTicketsConfig.doSave ? FLAG_PERSIST | FLAG_LOADING | FLAG_SIMULATION | FLAG_KEEP_DIMENSION_ACTIVE : FLAG_LOADING | FLAG_SIMULATION | FLAG_KEEP_DIMENSION_ACTIVE);
+     public static final TicketType ENDER_PEARL = register("ender_pearl", 40L, FLAG_LOADING | FLAG_SIMULATION | FLAG_KEEP_DIMENSION_ACTIVE);
+     public static final TicketType UNKNOWN = register("unknown", 1L, FLAG_CAN_EXPIRE_IF_UNLOADED | FLAG_LOADING);
+     public static final TicketType PLUGIN = register("plugin", NO_TIMEOUT, FLAG_LOADING | FLAG_SIMULATION); // CraftBukkit
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index 7f1331e390ad80f06f9169586679b9f3c71a488c..bcf95a330e1fa68c64821ad2d336e749748a4335 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -72,7 +72,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+         this.keepAlive = cookie.keepAlive();
+         // Paper end
+         this.lastKeepAliveResponse = this.keepAlive.lastKeepAliveTx; // Mili - async keepalive
+-        fun.bm.mili.utils.AsyncKeepaliveManager.register(this); // Mili - async keepalive
++        fun.bm.mili.network.AsyncKeepaliveManager.register(this); // Mili - async keepalive
+     }
+ 
+     // Paper start - configuration phase API
+diff --git a/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java b/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
+index b2289f5e8d632c6ffa4db51c39592c778c46a36d..18246626941eaf6447d55e0e4e6d46c5ce9a8a02 100644
+--- a/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
+@@ -247,7 +247,7 @@ public class ServerConfigurationPacketListenerImpl extends ServerCommonPacketLis
+         }
+         // Luminol start - Async protocol switch
+         };
+-        if (!me.earthme.luminol.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) {
++        if (!fun.bm.mili.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) {
+             this.connection.setupOutboundProtocol(GameProtocols.CLIENTBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(this.server.registryAccess())));
+             afterSwitch.run(); // directly run callback as we won't process any packet this time
+         } else {
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index 8554bb449cad4f85629862c21350846f2fc4b62b..1dfe548b90ebcdd2ac8e0ab8b0423ef190a025ad 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -647,7 +647,7 @@ public class ServerGamePacketListenerImpl
+                     return;
+                 }
+                 // Paper end - Prevent moving into unloaded chunks
+-                if (!me.earthme.luminol.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning && movedDist - expectedDist > Math.max(100.0, Mth.square(org.spigotmc.SpigotConfig.movedTooQuicklyMultiplier * (float) i * speed)) && !this.isSingleplayerOwner()) { // Leaves - disable can
++                if (!fun.bm.mili.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning && movedDist - expectedDist > Math.max(100.0, Mth.square(org.spigotmc.SpigotConfig.movedTooQuicklyMultiplier * (float) i * speed)) && !this.isSingleplayerOwner()) { // Leaves - disable can
+                     // CraftBukkit end
+                     LOGGER.warn(
+                         "{} (vehicle of {}) moved too quickly! {},{},{}", vehicle.getPlainTextName(), this.player.getPlainTextName(), xDist, yDist, zDist
+@@ -677,7 +677,7 @@ public class ServerGamePacketListenerImpl
+                 zDist = targetZ - vehicle.getZ();
+                 movedDist = xDist * xDist + yDist * yDist + zDist * zDist;
+                 boolean fail = false;
+-                if (!me.earthme.luminol.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning && movedDist > org.spigotmc.SpigotConfig.movedWronglyThreshold) { // Spigot // Leaves - disable can
++                if (!fun.bm.mili.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning && movedDist > org.spigotmc.SpigotConfig.movedWronglyThreshold) { // Spigot // Leaves - disable can
+                     fail = true;
+                     LOGGER.warn("{} (vehicle of {}) moved wrongly! {}", vehicle.getPlainTextName(), this.player.getPlainTextName(), Math.sqrt(movedDist));
+                 }
+@@ -895,7 +895,7 @@ public class ServerGamePacketListenerImpl
+     public void handleCustomCommandSuggestions(final ServerboundCommandSuggestionPacket packet) {
+         // PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level()); // Paper - AsyncTabCompleteEvent; run this async
+         // CraftBukkit start
+-        if (!me.earthme.luminol.config.modules.misc.PaperPacketLimiterConfig.forceDisable && !this.tabSpamThrottler.isIncrementAndUnderThreshold() && !this.server.getPlayerList().isOp(this.player.nameAndId()) && !this.server.isSingleplayerOwner(this.player.nameAndId())) { // Paper - configurable tab spam limits // Leaves - can disable
++        if (!fun.bm.mili.config.modules.misc.PaperPacketLimiterConfig.forceDisable && !this.tabSpamThrottler.isIncrementAndUnderThreshold() && !this.server.getPlayerList().isOp(this.player.nameAndId()) && !this.server.isSingleplayerOwner(this.player.nameAndId())) { // Paper - configurable tab spam limits // Leaves - can disable
+             this.disconnectAsync(Component.translatable("disconnect.spam"), org.bukkit.event.player.PlayerKickEvent.Cause.SPAM); // Paper - Kick event cause // Paper - add proper async disconnect
+             return;
+         }
+@@ -1618,7 +1618,7 @@ public class ServerGamePacketListenerImpl
+ 
+                                     if (this.shouldCheckPlayerMovement(isFallFlying)) {
+                                         float metersPerTick = isFallFlying ? 300.0F : 100.0F;
+-                                        if (!me.earthme.luminol.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning && movedDist - expectedDist > Math.max(metersPerTick, Mth.square(org.spigotmc.SpigotConfig.movedTooQuicklyMultiplier * (float) deltaPackets * speed))) { // Leaves - disable can
++                                        if (!fun.bm.mili.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning && movedDist - expectedDist > Math.max(metersPerTick, Mth.square(org.spigotmc.SpigotConfig.movedTooQuicklyMultiplier * (float) deltaPackets * speed))) { // Leaves - disable can
+                                             // CraftBukkit end
+                                             // Paper start - Add fail move event
+                                             io.papermc.paper.event.player.PlayerFailMoveEvent event = fireFailMove(io.papermc.paper.event.player.PlayerFailMoveEvent.FailReason.MOVED_TOO_QUICKLY,
+@@ -1679,7 +1679,7 @@ public class ServerGamePacketListenerImpl
+                                 zDist = targetZ - this.player.getZ();
+                                 movedDist = xDist * xDist + yDist * yDist + zDist * zDist;
+                                 boolean movedWrongly = false; // Paper - Add fail move event; rename
+-                                if (!me.earthme.luminol.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning // Leaves - disable can
++                                if (!fun.bm.mili.config.modules.misc.DisableWarningConfig.disableMovedWronglyThresholdWarning // Leaves - disable can
+                                             && !this.player.isChangingDimension()
+                                     && movedDist > org.spigotmc.SpigotConfig.movedWronglyThreshold // Spigot
+                                     && !this.player.isSleeping()
+@@ -2140,7 +2140,7 @@ public class ServerGamePacketListenerImpl
+     private long lastLimitedPacket = -1;
+ 
+     private boolean checkLimit(long timestamp) {
+-        if (me.earthme.luminol.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return true; // Leaves - disable
++        if (fun.bm.mili.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return true; // Leaves - disable
+         if (!io.papermc.paper.configuration.GlobalConfiguration.get().spamLimiter.incomingPacketThreshold.enabled()) {
+             return true;
+         }
+@@ -2200,7 +2200,7 @@ public class ServerGamePacketListenerImpl
+                             } else if (this.awaitingPositionFromClient == null && (level.mayInteract(this.player, pos) || passthroughSignInteraction)) {
+                                 // Paper end - Allow using signs inside spawn protection
+                                 // Luminol start - Add item multitask config
+-                                if (!me.earthme.luminol.config.modules.fixes.ItemMultitaskConfig.enabled) {
++                                if (!fun.bm.mili.config.modules.fixes.ItemMultitaskConfig.enabled) {
+                                     this.player.stopUsingItem(); // CraftBukkit - SPIGOT-4706
+                                 }
+                                 // Luminol end
+@@ -2414,7 +2414,7 @@ public class ServerGamePacketListenerImpl
+             }
+             // CraftBukkit end
+             // Luminol start - Add item multitask config
+-            if (!me.earthme.luminol.config.modules.fixes.ItemMultitaskConfig.enabled) {
++            if (!fun.bm.mili.config.modules.fixes.ItemMultitaskConfig.enabled) {
+                 if (this.player.getInventory().getSelectedSlot() != packet.getSlot() && this.player.getUsedItemHand() == InteractionHand.MAIN_HAND) {
+                     this.player.stopUsingItem();
+                 }
+@@ -2725,7 +2725,7 @@ public class ServerGamePacketListenerImpl
+         if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.antiSpamDisabled) {
+             return;
+         }
+-        if (me.earthme.luminol.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return; // Leaves - disable
++        if (fun.bm.mili.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return; // Leaves - disable
+         if (org.spigotmc.SpigotConfig.enableSpamExclusions) {
+             for (String exclude : org.spigotmc.SpigotConfig.spamExclusions) {
+                 if (exclude != null && message.startsWith(exclude)) {
+@@ -2939,7 +2939,7 @@ public class ServerGamePacketListenerImpl
+         } // Folia end - rewrite login process - move connection ownership to global region
+         this.waitingForSwitchToConfig = true; // Folia - rewrite login process - fix bad ordering of this field write - moved down
+         this.send(ClientboundStartConfigurationPacket.INSTANCE);
+-        if (!me.earthme.luminol.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) { // Luminol - Async protocol switch
++        if (!fun.bm.mili.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) { // Luminol - Async protocol switch
+         this.connection.setupOutboundProtocol(ConfigurationProtocols.CLIENTBOUND);
+         // Luminol start - Async protcol switch
+         } else {
+@@ -3525,7 +3525,7 @@ public class ServerGamePacketListenerImpl
+     @Override
+     public void handlePlaceRecipe(final ServerboundPlaceRecipePacket packet) {
+         // Paper start - auto recipe limit
+-        if (!me.earthme.luminol.config.modules.misc.PaperPacketLimiterConfig.forceDisable && !org.bukkit.Bukkit.isPrimaryThread()) { // Leaves - can disable
++        if (!fun.bm.mili.config.modules.misc.PaperPacketLimiterConfig.forceDisable && !org.bukkit.Bukkit.isPrimaryThread()) { // Leaves - can disable
+             if (!this.recipeSpamPackets.isIncrementAndUnderThreshold()) {
+                 this.disconnectAsync(net.minecraft.network.chat.Component.translatable("disconnect.spam"), org.bukkit.event.player.PlayerKickEvent.Cause.SPAM); // Paper - kick event cause // Paper - add proper async disconnect
+                 return;
+@@ -3833,7 +3833,7 @@ public class ServerGamePacketListenerImpl
+         }
+ 
+         final ServerConfigurationPacketListenerImpl listener = new ServerConfigurationPacketListenerImpl(this.server, this.connection, this.createCookie(this.player.clientInformation())); // Paper
+-        if (!me.earthme.luminol.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) { // Luminol - Async protocol switch
++        if (!fun.bm.mili.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) { // Luminol - Async protocol switch
+         this.connection
+             .setupInboundProtocol(
+                 ConfigurationProtocols.SERVERBOUND,
+diff --git a/net/minecraft/server/network/ServerLoginPacketListenerImpl.java b/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
+index 9d324298a1e96c6797ea99aefd6b921ce2a3a460..15417cd7088e296c9644d151c554749f77923d53 100644
+--- a/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
+@@ -167,7 +167,7 @@ public class ServerLoginPacketListenerImpl implements ServerLoginPacketListener,
+     public void handleHello(final ServerboundHelloPacket packet) {
+         Validate.validState(this.state == ServerLoginPacketListenerImpl.State.HELLO, "Unexpected hello packet");
+         // Paper start - Validate usernames
+-        if (me.earthme.luminol.config.modules.misc.UsernameCheckConfig.enabled // Luminol - Add config for username check
++        if (fun.bm.mili.config.modules.misc.UsernameCheckConfig.enabled // Luminol - Add config for username check
+             && io.papermc.paper.configuration.GlobalConfiguration.get().proxies.isProxyOnlineMode()
+             && io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.performUsernameValidation
+             && !this.iKnowThisMayNotBeTheBestIdeaButPleaseDisableUsernameValidation) {
+@@ -449,7 +449,7 @@ public class ServerLoginPacketListenerImpl implements ServerLoginPacketListener,
+ 
+         Runnable afterSwitch = () -> io.papermc.paper.threadedregions.RegionizedServer.getInstance().addTask(configPacketListener::startConfiguration); // push back to main thread
+ 
+-        if (!me.earthme.luminol.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) {
++        if (!fun.bm.mili.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) {
+             this.connection.setupOutboundProtocol(ConfigurationProtocols.CLIENTBOUND);
+             this.connection.setupInboundProtocol(ConfigurationProtocols.SERVERBOUND, configPacketListener);
+             afterSwitch.run();
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index 745ccc2d257e38aac5aa7c9785a44784b7d766c7..2bf975fc3938ea11412c93dedd56bda9f1595d45 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -357,7 +357,7 @@ public abstract class PlayerList {
+         // only after setting the connection listener to game type, add the connection to this regions list
+         level.getCurrentWorldData().addConnection(player);
+         // Folia end - rewrite login process
+-        if (!me.earthme.luminol.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) { // Luminol - Async protocol switch // we will run async switch once these main thread logics became done
++        if (!fun.bm.mili.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) { // Luminol - Async protocol switch // we will run async switch once these main thread logics became done
+         connection.setupInboundProtocol(
+             GameProtocols.SERVERBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(this.server.registryAccess()), playerConnection), playerConnection
+         );
+@@ -547,7 +547,7 @@ public abstract class PlayerList {
+         }
+         // Paper end - Send empty chunk
+         // Luminol start - Async protocol switch
+-        if (me.earthme.luminol.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) {
++        if (fun.bm.mili.config.modules.optimizations.AsyncProtocolChangeConfig.enabled) {
+             // auto read will be enabled once the async switch is done
+             connection.setupInboundProtocolAsync(
+                     GameProtocols.SERVERBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(this.server.registryAccess()), playerConnection),
+diff --git a/net/minecraft/util/StringUtil.java b/net/minecraft/util/StringUtil.java
+index 7ba42c6a020b996419988256b8638f6db6982436..3ea2c482cb7042bd0bba3dd2d7f10a87e959a653 100644
+--- a/net/minecraft/util/StringUtil.java
++++ b/net/minecraft/util/StringUtil.java
+@@ -65,7 +65,7 @@ public class StringUtil {
+ 
+     // Luminol start - Add config for username checks
+     public static boolean isValidPlayerName(final String username){
+-        return isValidPlayerName(username, !me.earthme.luminol.config.modules.misc.UsernameCheckConfig.enabled);
++        return isValidPlayerName(username, !fun.bm.mili.config.modules.misc.UsernameCheckConfig.enabled);
+     }
+     // Luminol end
+ 
+diff --git a/net/minecraft/world/entity/AgeableMob.java b/net/minecraft/world/entity/AgeableMob.java
+index 3cf4c6af77a315b7a6d05571192b1249efbc128c..4936502539c1434b267340e85a01fc7e858a083a 100644
+--- a/net/minecraft/world/entity/AgeableMob.java
++++ b/net/minecraft/world/entity/AgeableMob.java
+@@ -153,9 +153,15 @@ public abstract class AgeableMob extends PathfinderMob {
+ 
+     public void setAge(final int newAge) {
+         int oldAge = this.getAge();
+-        this.age = newAge;
+-        if (oldAge < 0 && newAge >= 0 || oldAge >= 0 && newAge < 0) {
+-            this.entityData.set(DATA_BABY_ID, newAge < 0);
++        int appliedAge = newAge;
++        // Mili start - Carpet: breedingCooldownDisabled zeroes the post-breed cooldown (positive age)
++        if (appliedAge > 0 && fun.bm.mili.carpet.config.modules.GeneralCompatConfig.breedingCooldownDisabled) {
++            appliedAge = 0;
++        }
++        // Mili end
++        this.age = appliedAge;
++        if (oldAge < 0 && appliedAge >= 0 || oldAge >= 0 && appliedAge < 0) {
++            this.entityData.set(DATA_BABY_ID, appliedAge < 0);
+             this.ageBoundaryReached();
+         }
+     }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index aaed0f7a8f3b78e9e2c50014f2cfad536af3adb1..bcce2fbfefdeaa0f7d7a88670ce1762cebd51c37 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -298,7 +298,7 @@ public abstract class Entity
+     public double yOld;
+     public double zOld;
+     public boolean noPhysics;
+-    protected final RandomSource random = me.earthme.luminol.config.modules.fixes.VanillaRandomSourceConfig.useLegacyRandomSourceForPlayers ? RandomSource.create() : SHARED_RANDOM; // Paper - Share random for entities to make them more random // Luminol - Add config for vanilla random SHARED_RANDOM
++    protected final RandomSource random = fun.bm.mili.config.modules.fixes.VanillaRandomSourceConfig.useLegacyRandomSourceForPlayers ? RandomSource.create() : SHARED_RANDOM; // Paper - Share random for entities to make them more random // Luminol - Add config for vanilla random SHARED_RANDOM
+     public int tickCount;
+     private int remainingFireTicks;
+     private final EntityFluidInteraction fluidInteraction = new EntityFluidInteraction(Set.of(FluidTags.WATER, FluidTags.LAVA));
+@@ -1172,13 +1172,13 @@ public abstract class Entity
+         }
+         //Luminol start - Fix high position moving
+         // Filter the threads as it may be called by the chunk system worker thread
+-        if (me.earthme.luminol.config.modules.fixes.FoliaEntityMovingFixConfig.enabled && ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()){
++        if (fun.bm.mili.config.modules.fixes.FoliaEntityMovingFixConfig.enabled && ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()){
+             var finalPosition = delta.add(this.position);
+             // not NaN (Prevent incorrect checks under NaN minecarts)
+             if (!Double.isNaN(finalPosition.x) && !Double.isNaN(finalPosition.y) && !Double.isNaN(finalPosition.z)) {
+                 // kill tick passively if it's moving out of region and we'll catch this exception
+                 if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.level,finalPosition)) {
+-                    throw new me.earthme.luminol.utils.EntityMoveOutOfRegionException(this, delta, moverType);
++                    throw new fun.bm.mili.misc.EntityMoveOutOfRegionException(this, delta, moverType);
+                 }
+             }
+         }
+@@ -2846,9 +2846,14 @@ public abstract class Entity
+             Vec3 pos = input.read("Pos", Vec3.CODEC).orElse(Vec3.ZERO);
+             Vec3 motion = input.read("Motion", Vec3.CODEC).orElse(Vec3.ZERO);
+             Vec2 rotation = input.read("Rotation", Vec2.CODEC).orElse(Vec2.ZERO);
++            // Mili start - Carpet: entityMomentumLoss=false keeps the full on-load momentum
++            boolean dropMomentum = fun.bm.mili.carpet.config.modules.GeneralCompatConfig.entityMomentumLoss;
+             this.setDeltaMovement(
+-                Math.abs(motion.x) > 10.0 ? 0.0 : motion.x, Math.abs(motion.y) > 10.0 ? 0.0 : motion.y, Math.abs(motion.z) > 10.0 ? 0.0 : motion.z
++                dropMomentum && Math.abs(motion.x) > 10.0 ? 0.0 : motion.x,
++                dropMomentum && Math.abs(motion.y) > 10.0 ? 0.0 : motion.y,
++                dropMomentum && Math.abs(motion.z) > 10.0 ? 0.0 : motion.z
+             );
++            // Mili end
+             this.needsSync = true;
+             double maxHorizontalPosition = 3.0000512E7;
+             this.setPosRaw(Mth.clamp(pos.x, -3.0000512E7, 3.0000512E7), Mth.clamp(pos.y, -2.0E7, 2.0E7), Mth.clamp(pos.z, -3.0000512E7, 3.0000512E7));
+@@ -4528,8 +4533,8 @@ public abstract class Entity
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Cannot teleport entity async");
+ 
+         // Luminol start - Prevent teleprotAsync calls in move events
+-        if (this.blockTeleportAsync && me.earthme.luminol.config.modules.fixes.PreventIncorrectTeleportAsyncConfig.enabled) {
+-            if (me.earthme.luminol.config.modules.fixes.PreventIncorrectTeleportAsyncConfig.throwWhenCaught) {
++        if (this.blockTeleportAsync && fun.bm.mili.config.modules.fixes.PreventIncorrectTeleportAsyncConfig.enabled) {
++            if (fun.bm.mili.config.modules.fixes.PreventIncorrectTeleportAsyncConfig.throwWhenCaught) {
+                 throw new IllegalStateException("Call teleportAsync during move events!");
+             }
+ 
+@@ -4584,7 +4589,7 @@ public abstract class Entity
+             }
+         }
+ 
+-        final me.earthme.luminol.api.entity.EntityTeleportAsyncEvent wrapped = new me.earthme.luminol.api.entity.EntityTeleportAsyncEvent(
++        final fun.bm.mili.api.entity.EntityTeleportAsyncEvent wrapped = new fun.bm.mili.api.entity.EntityTeleportAsyncEvent(
+                 this.getBukkitEntity(),
+                 cause,
+                 destinationLoc
+@@ -4706,7 +4711,7 @@ public abstract class Entity
+                     final org.bukkit.Location orginalPortalLocation = io.papermc.paper.util.MCUtil.toLocation(origin, originPortal);
+                     final org.bukkit.Location targetPortalLocation = io.papermc.paper.util.MCUtil.toLocation(destination, targetPos);
+ 
+-                    final me.earthme.luminol.api.portal.PortalLocateEvent portalLocateEvent = new me.earthme.luminol.api.portal.PortalLocateEvent(
++                    final fun.bm.mili.api.portal.PortalLocateEvent portalLocateEvent = new fun.bm.mili.api.portal.PortalLocateEvent(
+                             orginalPortalLocation,
+                             targetPortalLocation
+                     );
+@@ -4744,7 +4749,7 @@ public abstract class Entity
+                     final org.bukkit.Location orginalPortalLocation = io.papermc.paper.util.MCUtil.toLocation(origin, originPortal);
+                     final org.bukkit.Location targetPortalLocation = io.papermc.paper.util.MCUtil.toLocation(destination, spawnPos);
+ 
+-                    final me.earthme.luminol.api.portal.PortalLocateEvent portalLocateEvent = new me.earthme.luminol.api.portal.PortalLocateEvent(
++                    final fun.bm.mili.api.portal.PortalLocateEvent portalLocateEvent = new fun.bm.mili.api.portal.PortalLocateEvent(
+                             orginalPortalLocation,
+                             targetPortalLocation
+                     );
+@@ -4812,7 +4817,7 @@ public abstract class Entity
+                 final org.bukkit.Location orginalPortalLocation = io.papermc.paper.util.MCUtil.toLocation(origin, originPortal);
+                 final org.bukkit.Location targetPortalLocation = io.papermc.paper.util.MCUtil.toLocation(destination, targetPos);
+ 
+-                final me.earthme.luminol.api.portal.PortalLocateEvent portalLocateEvent = new me.earthme.luminol.api.portal.PortalLocateEvent(
++                final fun.bm.mili.api.portal.PortalLocateEvent portalLocateEvent = new fun.bm.mili.api.portal.PortalLocateEvent(
+                         orginalPortalLocation,
+                         targetPortalLocation
+                 );
+@@ -4956,7 +4961,7 @@ public abstract class Entity
+             return false;
+         }
+         // Luminol start - Add missing teleportation events
+-        if (!new me.earthme.luminol.api.entity.PreEntityPortalEvent(
++        if (!new fun.bm.mili.api.entity.PreEntityPortalEvent(
+                 this.getBukkitEntity(),
+                 io.papermc.paper.util.MCUtil.toLocation(this.level, portalPos),
+                 destination.getWorld()
+@@ -6157,7 +6162,7 @@ public abstract class Entity
+     // Luminol start - split out sleeping block entity notify method from leaves's implementation
+     private void notifyLithiumTrackerIfNeeded() {
+         // Leaves start - Lithium Sleeping Block Entity
+-        if (!me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) return;
++        if (!fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) return;
+         var currentWorldData = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegionizedWorldData();
+         if (currentWorldData == null || currentWorldData.world != this.level) return;
+         if (this instanceof ItemEntity) {
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index bffc023071c5dc385e92c6a736c9663cf91bd8d0..1fb77a52e6ceec603e69b20d7a59f445cb1a4fc0 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -3935,7 +3935,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+         if (!pushableEntities.isEmpty()) {
+             if (this.level() instanceof ServerLevel serverLevel) {
+                 // Paper - don't run getEntities if we're not going to use its result; moved up
+-                if (maxCramming > 0 && pushableEntities.size() > maxCramming - 1 && this.random.nextInt(4) == 0) {
++                if (!fun.bm.mili.farm.FarmToggles.crammingDamageDisabled() && maxCramming > 0 && pushableEntities.size() > maxCramming - 1 && this.random.nextInt(4) == 0) { // Mili - TSM bypass cramming damage
+                     int count = 0;
+ 
+                     for (Entity entity : pushableEntities) {
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index 1bf2cc3409ded38b65e6d2caafa481f6b442ac24..9811d04ea5d759bdd59cb435ecf6b8b300529243 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -221,7 +221,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+     public void inactiveTick() {
+         super.inactiveTick();
+         if (!this.aware) return; // Paper - Do not tick AI for inactive unaware mobs
+-        boolean isThrottled = me.earthme.luminol.config.modules.optimizations.EntityGoalSelectorInactiveTickConfig.enabled && _pufferfish_inactiveTickDisableCounter++ % 20 != 0; // Pufferfish - throttle inactive goal selector ticking
++        boolean isThrottled = fun.bm.mili.config.modules.optimizations.EntityGoalSelectorInactiveTickConfig.enabled && _pufferfish_inactiveTickDisableCounter++ % 20 != 0; // Pufferfish - throttle inactive goal selector ticking
+         if (this.goalSelector.inactiveTick() && !isThrottled) { // Pufferfish
+             this.goalSelector.tick();
+         }
+@@ -883,7 +883,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+         int idBasedTickCount = this.tickCount + this.getId(); // Luminol - Petal - Move up
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("sensing");
+-        if (idBasedTickCount % me.earthme.luminol.config.modules.optimizations.PetalReduceSensorWorkConfig.delayTicks == 0 || !me.earthme.luminol.config.modules.optimizations.PetalReduceSensorWorkConfig.enabled) this.sensing.tick(); // Luminol - Petal - Reduce sensor work
++        if (idBasedTickCount % fun.bm.mili.config.modules.optimizations.PetalReduceSensorWorkConfig.delayTicks == 0 || !fun.bm.mili.config.modules.optimizations.PetalReduceSensorWorkConfig.enabled) this.sensing.tick(); // Luminol - Petal - Reduce sensor work
+         profiler.pop();
+         //int idBasedTickCount = this.tickCount + this.getId(); // Luminol - Petal - Move up
+         if (idBasedTickCount % 2 != 0 && this.tickCount > 1) {
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index f60f4c0589fd12b33f30970582be9adac6d18b74..465dbea3505fe4d3c42133d0eb0fbea73d8ca650 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -404,7 +404,7 @@ public class Brain<E extends LivingEntity> {
+                 final net.minecraft.world.level.Level ownerLevel = owner.level();
+ 
+                 // type: entity
+-                if (me.earthme.luminol.config.modules.fixes.ForceCleanupEntityBrainMemoryConfig.enabledForEntity && value instanceof LivingEntity entity) {
++                if (fun.bm.mili.config.modules.fixes.ForceCleanupEntityBrainMemoryConfig.enabledForEntity && value instanceof LivingEntity entity) {
+                     if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(entity)) {
+                         this.eraseMemory(entry.getKey());
+                         continue;
+@@ -412,7 +412,7 @@ public class Brain<E extends LivingEntity> {
+                 }
+ 
+                 // type: block_pos
+-                if (me.earthme.luminol.config.modules.fixes.ForceCleanupEntityBrainMemoryConfig.enabledForBlockPos && value instanceof net.minecraft.core.BlockPos blockPos) {
++                if (fun.bm.mili.config.modules.fixes.ForceCleanupEntityBrainMemoryConfig.enabledForBlockPos && value instanceof net.minecraft.core.BlockPos blockPos) {
+                     if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(ownerLevel, blockPos)) {
+                         this.eraseMemory(entry.getKey());
+                         continue;
+@@ -420,7 +420,7 @@ public class Brain<E extends LivingEntity> {
+                 }
+ 
+                 //type: position_tracker and walk_target
+-                if (me.earthme.luminol.config.modules.fixes.ForceCleanupEntityBrainMemoryConfig.enabledForPositionTracker) {
++                if (fun.bm.mili.config.modules.fixes.ForceCleanupEntityBrainMemoryConfig.enabledForPositionTracker) {
+                     net.minecraft.world.entity.ai.behavior.PositionTracker tracker = null;
+ 
+                     if (value instanceof net.minecraft.world.entity.ai.behavior.PositionTracker positionTracker) {
+diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+index e2eb02d8a0a9481be2308c9052582591bc4f9850..fd93f93e8280a89e9ca9eba032adc14bd8650dde 100644
+--- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
++++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+@@ -78,7 +78,7 @@ public class AcquirePoi {
+                         }
+ 
+                         nextScheduledStart.setValue(timestamp + 20L + random.nextInt(20));
+-                        if (level.paperConfig().entities.behavior.stuckEntityPoiRetryDelay.enabled() && body.getNavigation().isStuck()) nextScheduledStart.add(level.paperConfig().entities.behavior.stuckEntityPoiRetryDelay.intValue()); // Paper - Next stuck check delay config
++                        if (!fun.bm.mili.farm.FarmToggles.tsm() && level.paperConfig().entities.behavior.stuckEntityPoiRetryDelay.enabled() && body.getNavigation().isStuck()) nextScheduledStart.add(level.paperConfig().entities.behavior.stuckEntityPoiRetryDelay.intValue()); // Paper - Next stuck check delay config // Mili - TSM bypass stuck POI retry delay
+                         PoiManager poiManager = level.getPoiManager();
+                         batchCache.long2ObjectEntrySet().removeIf(entry -> !entry.getValue().isStillValid(timestamp));
+                         Predicate<BlockPos> cacheTest = pos -> {
+diff --git a/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java b/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
+index 0e9c19a820aefa802d6df134b21f5128a5e8d656..1ba9a395ca6382eaf17b3f57152110555a71ca92 100644
+--- a/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
++++ b/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
+@@ -31,7 +31,7 @@ public class PoiCompetitorScan {
+                         // we don't care if we should clear the memory of JOB_SITE
+                         // as it will be automatically removed in SetWalkTargetFromBlockMemory
+                         // so simply break down if it's not loaded
+-                        var poiChunk = me.earthme.luminol.config.modules.fixes.POIRangeFixes.doNotCompetePOIIfUnloaded ? poiManager.get(sectionPosOfJobSite) : poiManager.getOrLoad(sectionPosOfJobSite);
++                        var poiChunk = fun.bm.mili.config.modules.fixes.POIRangeFixes.doNotCompetePOIIfUnloaded ? poiManager.get(sectionPosOfJobSite) : poiManager.getOrLoad(sectionPosOfJobSite);
+                         poiChunk.flatMap(poiSection -> poiSection.getType(blockPosOfJobSite))
+                         // Luminol end - POI fixes
+                         /*level.getPoiManager() // Luminol - POI fixes
+diff --git a/net/minecraft/world/entity/ai/navigation/FlyingPathNavigation.java b/net/minecraft/world/entity/ai/navigation/FlyingPathNavigation.java
+index c18e2071c699d9c5f4d46b7a58191df4f4d8ab5d..ed23d50b473cb3b8292eab160375eec151480c37 100644
+--- a/net/minecraft/world/entity/ai/navigation/FlyingPathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/FlyingPathNavigation.java
+@@ -61,7 +61,7 @@ public class FlyingPathNavigation extends PathNavigation {
+             if (!this.isDone()) {
+                 Vec3 target = this.path.getNextEntityPos(this.mob);
+                 // Luminol - Recompute path when path finding out of current tick region
+-                if (me.earthme.luminol.config.modules.fixes.PathfindingFixesConfig.breakDownPathfindingWhenOutOfRegion) {
++                if (fun.bm.mili.config.modules.fixes.PathfindingFixesConfig.breakDownPathfindingWhenOutOfRegion) {
+                     // we assume that:
+                     // 1. The code above doesn't touch the 'main thread context' with the position from 'this.path'
+                     // 2. The pathfinder could correctly recompute or discard the incorrect target position and this situation is happening rarely
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+index 9d5d3eed29affd20c07e05420e35486255ac5b92..5827c7f3d375e3f6abf6d3c329c9cb5818fd08d8 100644
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -104,7 +104,7 @@ public abstract class PathNavigation {
+             this.hasDelayedRecomputation = true;
+         } else if (this.targetPos != null) {
+             // Luminol - Recompute path when path finding out of current tick region
+-            if (me.earthme.luminol.config.modules.fixes.PathfindingFixesConfig.breakDownPathfindingWhenOutOfRegion) {
++            if (fun.bm.mili.config.modules.fixes.PathfindingFixesConfig.breakDownPathfindingWhenOutOfRegion) {
+                 // The target seems to be pointed to a position out of current region, so reset if it is
+                 // also it will interrupt the pathfinding
+                 if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.mob.level(), this.targetPos)) {
+@@ -203,7 +203,7 @@ public abstract class PathNavigation {
+         }
+         // Paper end - EntityPathfindEvent
+         // Luminol - Do not path find for targets out of current region
+-        if (me.earthme.luminol.config.modules.fixes.PathfindingFixesConfig.doNotPathfindToNotOwnedTargets) {
++        if (fun.bm.mili.config.modules.fixes.PathfindingFixesConfig.doNotPathfindToNotOwnedTargets) {
+             // filter the targets not owned by current region
+             targets = new HashSet<>(targets); // well no idea about how to determine if this should be copied to a modifiable one
+             targets.removeIf(pos -> !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(this.mob.level(), pos));
+@@ -313,7 +313,7 @@ public abstract class PathNavigation {
+             if (!this.isDone()) {
+                 Vec3 target = this.path.getNextEntityPos(this.mob);
+                 // Luminol - Recompute path when path finding out of current tick region
+-                if (me.earthme.luminol.config.modules.fixes.PathfindingFixesConfig.breakDownPathfindingWhenOutOfRegion) {
++                if (fun.bm.mili.config.modules.fixes.PathfindingFixesConfig.breakDownPathfindingWhenOutOfRegion) {
+                     // we assume that:
+                     // 1. The code above doesn't touch the 'main thread context' with the position from 'this.path'
+                     // 2. The pathfinder could correctly recompute or discard the incorrect target position and this situation is happening rarely
+diff --git a/net/minecraft/world/entity/boss/enderdragon/EndCrystal.java b/net/minecraft/world/entity/boss/enderdragon/EndCrystal.java
+index 2b457dd701d8d33acfcfc8e41e5a81b2ae142fdd..eca8a69676210d3a1b13ed2cd535040c75538e80 100644
+--- a/net/minecraft/world/entity/boss/enderdragon/EndCrystal.java
++++ b/net/minecraft/world/entity/boss/enderdragon/EndCrystal.java
+@@ -66,7 +66,7 @@ public class EndCrystal extends Entity {
+         }
+ 
+         // Paper start - Fix invulnerable end crystals
+-        if (this.level().paperConfig().unsupportedSettings.fixInvulnerableEndCrystalExploit && this.generatedByDragonFight && this.isInvulnerable()) {
++        if (!fun.bm.mili.farm.FarmToggles.tsm() && this.level().paperConfig().unsupportedSettings.fixInvulnerableEndCrystalExploit && this.generatedByDragonFight && this.isInvulnerable()) { // Mili - TSM keeps machine-friendly crystal behaviour
+             if (!java.util.Objects.equals(((ServerLevel) this.level()).uuid, this.originWorld)
+                 || ((ServerLevel) this.level()).getDragonFight() == null
+                 || ((ServerLevel) this.level()).getDragonFight().respawnStage == null
+diff --git a/net/minecraft/world/entity/item/FallingBlockEntity.java b/net/minecraft/world/entity/item/FallingBlockEntity.java
+index 137389f7ee97fc3a15c8f5f87c058065af91264e..86f95f73d01e8ef766d8c903694016dfd5a55c58 100644
+--- a/net/minecraft/world/entity/item/FallingBlockEntity.java
++++ b/net/minecraft/world/entity/item/FallingBlockEntity.java
+@@ -70,7 +70,7 @@ public class FallingBlockEntity extends Entity {
+     public int fallDamageMax = 40;
+     public float fallDamagePerDistance = 0.0F;
+     public @Nullable CompoundTag blockData;
+-    public boolean forceTickAfterTeleportToDuplicate = me.earthme.luminol.config.modules.fixes.UnsafeTeleportationConfig.enabled; // Luminol - Unsafe teleportation
++    public boolean forceTickAfterTeleportToDuplicate = fun.bm.mili.config.modules.fixes.UnsafeTeleportationConfig.enabled; // Luminol - Unsafe teleportation
+     protected static final EntityDataAccessor<BlockPos> DATA_START_POS = SynchedEntityData.defineId(FallingBlockEntity.class, EntityDataSerializers.BLOCK_POS);
+     public boolean autoExpire = true; // Paper - Expand FallingBlock API
+ 
+@@ -384,7 +384,7 @@ public class FallingBlockEntity extends Entity {
+         ResourceKey<Level> oldDimension = this.level().dimension();
+         boolean fromOrToEnd = (oldDimension == Level.END || newDimension == Level.END) && oldDimension != newDimension;
+         Entity newEntity = super.teleport(transition);
+-        this.forceTickAfterTeleportToDuplicate = newEntity != null && fromOrToEnd && (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.allowUnsafeEndPortalTeleportation || me.earthme.luminol.config.modules.fixes.UnsafeTeleportationConfig.enabled); // Paper // Luminol - Unsafe teleportation
++        this.forceTickAfterTeleportToDuplicate = newEntity != null && fromOrToEnd && (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.allowUnsafeEndPortalTeleportation || fun.bm.mili.config.modules.fixes.UnsafeTeleportationConfig.enabled); // Paper // Luminol - Unsafe teleportation
+         return newEntity;
+     }
+ }
+diff --git a/net/minecraft/world/entity/item/ItemEntity.java b/net/minecraft/world/entity/item/ItemEntity.java
+index 364d14846999a54965529f48150bfef60e8fdd72..aae036b395988d90d753d0c46e766945985aab7d 100644
+--- a/net/minecraft/world/entity/item/ItemEntity.java
++++ b/net/minecraft/world/entity/item/ItemEntity.java
+@@ -183,7 +183,11 @@ public class ItemEntity extends Entity implements TraceableEntity, ChangePublish
+                 }
+             }
+ 
+-            if (this.onGround() && !(this.getDeltaMovement().horizontalDistanceSqr() > 1.0E-5F) && (this.tickCount + this.getId()) % 4 != 0) { // Paper - Diff on change; ActivationRange immunity
++            // Mili start - Carpet: itemEntitySkipMovementDisabled forces per-tick movement updates
++            boolean skipMovementTick = (this.tickCount + this.getId()) % 4 != 0
++                && !fun.bm.mili.carpet.config.modules.GeneralCompatConfig.itemEntitySkipMovementDisabled;
++            // Mili end
++            if (this.onGround() && !(this.getDeltaMovement().horizontalDistanceSqr() > 1.0E-5F) && skipMovementTick) { // Paper - Diff on change; ActivationRange immunity
+                 this.applyEffectsFromBlocksForLastMovements();
+             } else {
+                 this.move(MoverType.SELF, this.getDeltaMovement());
+@@ -263,6 +267,7 @@ public class ItemEntity extends Entity implements TraceableEntity, ChangePublish
+             for (ItemEntity entity : this.level()
+                 .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(radius, this.level().paperConfig().entities.behavior.onlyMergeItemsHorizontally ? 0 : radius - 0.5D, radius), other -> other != this && other.isMergable())) { // Spigot // Paper - configuration to only merge items horizontally
+                 if (entity.isMergable()) {
++                    if (!fun.bm.mili.misc.TechnicalMCOptimizer.shouldMergeItemEntities(this.position().distanceToSqr(entity.position()))) continue; // Mili - TechMC item merge distance
+                     // Paper start - Fix items merging through walls
+                     if (this.level().paperConfig().fixes.fixItemsMergingThroughWalls) {
+                         if (this.level().clipDirect(this.position(), entity.position(),
+@@ -537,7 +542,7 @@ public class ItemEntity extends Entity implements TraceableEntity, ChangePublish
+ 
+     public void setItem(final ItemStack itemStack) {
+         // Leaves start - Lithium Sleeping Block Entity
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.subscriber != null) {
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.subscriber != null) {
+             ItemStack oldStack = this.getItem();
+             if (oldStack != itemStack) {
+                 if (!oldStack.isEmpty()) {
+diff --git a/net/minecraft/world/entity/monster/cubemob/Slime.java b/net/minecraft/world/entity/monster/cubemob/Slime.java
+index da3bbf395ef5c173124fc564d0d7d9c96346436e..78e04366c048b372fa14f18887f8d17903b24786 100644
+--- a/net/minecraft/world/entity/monster/cubemob/Slime.java
++++ b/net/minecraft/world/entity/monster/cubemob/Slime.java
+@@ -95,7 +95,7 @@ public class Slime extends AbstractCubeMob implements Enemy {
+ 
+             ChunkPos chunkPos = ChunkPos.containing(pos);
+             // Leaf start - Matter - Secure Seed
+-            boolean isSlimeChunk = me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled
++            boolean isSlimeChunk = fun.bm.mili.config.modules.function.SecureSeedConfig.enabled
+                     ? level.getChunk(chunkPos.x(), chunkPos.z()).isSlimeChunk()
+                     : WorldgenRandom.seedSlimeChunk(chunkPos.x(), chunkPos.z(), worldGenLevel.getSeed(), level.getMinecraftWorld().spigotConfig.slimeSeed).nextInt(10) == 0; // Paper
+             boolean slimeChunk = level.getMinecraftWorld().paperConfig().entities.spawning.allChunksAreSlimeChunks || isSlimeChunk;
+diff --git a/net/minecraft/world/entity/monster/zombie/Zombie.java b/net/minecraft/world/entity/monster/zombie/Zombie.java
+index 534cd524406052af7d78dc1e1d8772cf0c0318ea..02a6056ed2b36ab0cfa54cefc9408557e34fd9cb 100644
+--- a/net/minecraft/world/entity/monster/zombie/Zombie.java
++++ b/net/minecraft/world/entity/monster/zombie/Zombie.java
+@@ -599,13 +599,17 @@ public class Zombie extends Monster {
+                 .addOrReplacePermanentModifier(
+                     new AttributeModifier(LEADER_ZOMBIE_BONUS_ID, this.random.nextDouble() * 0.25 + 0.5, AttributeModifier.Operation.ADD_VALUE)
+                 );
+-            this.getAttribute(Attributes.MAX_HEALTH)
+-                .addOrReplacePermanentModifier(
+-                    new AttributeModifier(LEADER_ZOMBIE_BONUS_ID, this.random.nextDouble() * 3.0 + 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL)
+-                );
+-            if (spawnReason != EntitySpawnReason.CONVERSION && spawnReason != EntitySpawnReason.LOAD && spawnReason != EntitySpawnReason.DIMENSION_TRAVEL) {
+-                this.setHealth(this.getMaxHealth());
++            // Mili start - Carpet: leaderZombieSpawnWithMaxHealthDisabled keeps the default health
++            if (!fun.bm.mili.carpet.config.modules.GeneralCompatConfig.leaderZombieSpawnWithMaxHealthDisabled) {
++                this.getAttribute(Attributes.MAX_HEALTH)
++                    .addOrReplacePermanentModifier(
++                        new AttributeModifier(LEADER_ZOMBIE_BONUS_ID, this.random.nextDouble() * 3.0 + 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL)
++                    );
++                if (spawnReason != EntitySpawnReason.CONVERSION && spawnReason != EntitySpawnReason.LOAD && spawnReason != EntitySpawnReason.DIMENSION_TRAVEL) {
++                    this.setHealth(this.getMaxHealth());
++                }
+             }
++            // Mili end
+ 
+             this.setCanBreakDoors(true);
+         }
+diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
+index b2776ba0c481e4e0090335066b095e0dde0b50da..ed38471d9bbbd794781afb6c8da9f598db4fa8be 100644
+--- a/net/minecraft/world/entity/npc/villager/Villager.java
++++ b/net/minecraft/world/entity/npc/villager/Villager.java
+@@ -195,8 +195,8 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+     private int notLobotomizedCount = 0; // Purpur
+ 
+     private boolean checkLobotomized() {
+-        int interval = me.earthme.luminol.config.modules.optimizations.LobotomizeVillageConfig.villagerLobotomizeCheckInterval;
+-        boolean shouldCheckForTradeLocked = me.earthme.luminol.config.modules.optimizations.LobotomizeVillageConfig.villagerLobotomizeWaitUntilTradeLocked;
++        int interval = fun.bm.mili.config.modules.optimizations.LobotomizeVillageConfig.villagerLobotomizeCheckInterval;
++        boolean shouldCheckForTradeLocked = fun.bm.mili.config.modules.optimizations.LobotomizeVillageConfig.villagerLobotomizeWaitUntilTradeLocked;
+         if (this.notLobotomizedCount > 3) {
+             // check half as often if not lobotomized for the last 3+ consecutive checks
+             interval *= 2;
+@@ -311,7 +311,7 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("villagerBrain");
+         // Purpur start
+-        if (me.earthme.luminol.config.modules.optimizations.LobotomizeVillageConfig.villagerLobotomizeEnabled) {
++        if (fun.bm.mili.config.modules.optimizations.LobotomizeVillageConfig.villagerLobotomizeEnabled) {
+             // treat as inactive if lobotomized
+             inactive = inactive || checkLobotomized();
+         } else {
+diff --git a/net/minecraft/world/entity/player/Player.java b/net/minecraft/world/entity/player/Player.java
+index d431454e998fb8d53ec3b8d49d5cb2c121c2c0b0..17304527861d9cbf18d9a1b9228bbb4878be0c9a 100644
+--- a/net/minecraft/world/entity/player/Player.java
++++ b/net/minecraft/world/entity/player/Player.java
+@@ -170,7 +170,7 @@ public abstract class Player extends Avatar implements ContainerUser {
+     protected ItemStack lastItemInMainHand = ItemStack.EMPTY; // Leaves - fakeplayer
+     private final ItemCooldowns cooldowns = this.createItemCooldowns();
+     private Optional<GlobalPos> lastDeathLocation = Optional.empty();
+-    public me.earthme.luminol.functions.bars.TickableStatusBarList statusBarList = new me.earthme.luminol.functions.bars.TickableStatusBarList(this); // Luminol status bars
++    public fun.bm.mili.functions.bars.TickableStatusBarList statusBarList = new fun.bm.mili.functions.bars.TickableStatusBarList(this); // Luminol status bars
+     public @Nullable FishingHook fishing;
+     public float hurtDir;
+     public boolean affectsSpawning = true; // Paper - Affects Spawning API
+diff --git a/net/minecraft/world/entity/player/ProfilePublicKey.java b/net/minecraft/world/entity/player/ProfilePublicKey.java
+index 2de1886f9d9f06f8b92755e8421c176679e8b5ce..84172d8f497c8baa50f2a7edf5f80b2f729b41ee 100644
+--- a/net/minecraft/world/entity/player/ProfilePublicKey.java
++++ b/net/minecraft/world/entity/player/ProfilePublicKey.java
+@@ -23,7 +23,7 @@ public record ProfilePublicKey(ProfilePublicKey.Data data) {
+     public static final Codec<ProfilePublicKey> TRUSTED_CODEC = ProfilePublicKey.Data.CODEC.xmap(ProfilePublicKey::new, ProfilePublicKey::data);
+ 
+     public static ProfilePublicKey createValidated(final SignatureValidator validator, final UUID profileId, final ProfilePublicKey.Data data) throws ProfilePublicKey.ValidationException {
+-        if (!data.validateSignature(validator, profileId) && (org.bukkit.Bukkit.getServer().getOnlineMode() && me.earthme.luminol.config.modules.misc.PublickeyVerifyConfig.enabled)) { // Luminol - Verify signature only in online-mode
++        if (!data.validateSignature(validator, profileId) && (org.bukkit.Bukkit.getServer().getOnlineMode() && fun.bm.mili.config.modules.misc.PublickeyVerifyConfig.enabled)) { // Luminol - Verify signature only in online-mode
+             throw new ProfilePublicKey.ValidationException(INVALID_SIGNATURE, org.bukkit.event.player.PlayerKickEvent.Cause.INVALID_PUBLIC_KEY_SIGNATURE); // Paper - kick event causes
+         } else {
+             return new ProfilePublicKey(data);
+diff --git a/net/minecraft/world/entity/projectile/Projectile.java b/net/minecraft/world/entity/projectile/Projectile.java
+index 81aafd64cc80038eaafba059373db3682afb8c2c..05f4dde12ea753726e09776e29cab10e5df1e12a 100644
+--- a/net/minecraft/world/entity/projectile/Projectile.java
++++ b/net/minecraft/world/entity/projectile/Projectile.java
+@@ -77,8 +77,8 @@ public abstract class Projectile extends Entity implements TraceableEntity {
+         if (previousX != newX || previousZ != newZ) {
+             boolean isLoaded = ((net.minecraft.server.level.ServerChunkCache) this.level().getChunkSource()).getChunkAtIfLoadedImmediately(newX, newZ) != null;
+             if (!isLoaded) {
+-                if (currRegionData.pufferfish$loadedThisTick > me.earthme.luminol.config.modules.optimizations.ProjectileChunkReduceConfig.maxProjectileLoadsPerTick) {
+-                    if (++this.loadedLifetime > me.earthme.luminol.config.modules.optimizations.ProjectileChunkReduceConfig.maxProjectileLoadsPerProjectile) {
++                if (currRegionData.pufferfish$loadedThisTick > fun.bm.mili.config.modules.optimizations.ProjectileChunkReduceConfig.maxProjectileLoadsPerTick) {
++                    if (++this.loadedLifetime > fun.bm.mili.config.modules.optimizations.ProjectileChunkReduceConfig.maxProjectileLoadsPerProjectile) {
+                         this.discard();
+                     }
+                     return;
+diff --git a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
+index fb00f70505a6c548cd1311d7ea55c6a501e814e3..cb5e5853033c43efe1435007ece3acb6dd8b748b 100644
+--- a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
++++ b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
+@@ -32,6 +32,11 @@ import org.jspecify.annotations.Nullable;
+ 
+ public class ThrownEnderpearl extends ThrowableItemProjectile {
+     private long ticketTimer = 0L;
++    // Mili start - TechMC pearl optimization: cached owner lookup so high-rate cannon pearls
++    // don't resolve their owner every tick. Refreshed on pearl-owner-refresh-ticks.
++    private Entity pearlOwnerCache;
++    private int pearlOwnerTicks;
++    // Mili end
+ 
+     public ThrownEnderpearl(final EntityType<? extends ThrownEnderpearl> type, final Level level) {
+         super(type, level);
+@@ -262,7 +267,18 @@ public class ThrownEnderpearl extends ThrowableItemProjectile {
+         if (this.level() instanceof ServerLevel serverLevel) {
+             int var7 = SectionPos.blockToSectionCoord(this.position().x());
+             int previousChunkZ = SectionPos.blockToSectionCoord(this.position().z());
+-            Entity owner = this.owner != null ? findOwnerIncludingDeadPlayer(serverLevel, this.owner.getUUID()) : null;
++            Entity owner;
++            if (fun.bm.mili.misc.TechnicalMCOptimizer.isPearlOptimizationEnabled()) {
++                // Mili - cached owner lookup, refreshed on a fixed interval instead of every tick
++                if (this.pearlOwnerTicks <= 0) {
++                    this.pearlOwnerCache = this.owner != null ? findOwnerIncludingDeadPlayer(serverLevel, this.owner.getUUID()) : null;
++                    this.pearlOwnerTicks = fun.bm.mili.misc.TechnicalMCOptimizer.getPearlOwnerRefreshInterval();
++                }
++                this.pearlOwnerTicks--;
++                owner = this.pearlOwnerCache;
++            } else {
++                owner = this.owner != null ? findOwnerIncludingDeadPlayer(serverLevel, this.owner.getUUID()) : null;
++            }
+             if (owner instanceof ServerPlayer serverPlayer
+                 // && !owner.isAlive() // Luminol - Fix misbehaved ender pearls when player switched dimension
+                 && (owner.getBukkitEntity().taskScheduler.isRetired() || serverPlayer.getHealth() <= 0.0D) // Luminol - Fix misbehaved ender pearls when player switched dimension
+diff --git a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
+index 0ae8b5222c5f2f608af352cbaa866c493dd065aa..7e9acf6c883e6eaa1084467a6e0d68138d29aa3a 100644
+--- a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
++++ b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
+@@ -308,7 +308,12 @@ public abstract class AbstractMinecart extends VehicleEntity {
+         this.checkBelowWorld();
+         this.computeSpeed();
+         // this.handlePortal(); // CraftBukkit - handled in postTick
+-        this.behavior.tick();
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldOptimizeMinecart(!this.getPassengers().isEmpty(), this instanceof net.minecraft.world.entity.vehicle.ContainerEntity container && !container.isEmpty())) {
++            // Mili - TechMC minecart optimization: empty, passenger-less minecarts skip the
++            // behaviour tick (AI/friction); physics from computeSpeed() still applies.
++        } else {
++            this.behavior.tick();
++        }
+         // CraftBukkit start
+         org.bukkit.World bworld = this.level().getWorld();
+         org.bukkit.Location from = new org.bukkit.Location(bworld, prevX, prevY, prevZ, prevYaw, prevPitch);
+diff --git a/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java b/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java
+index eacf2358d0eeb9a4b07181bb01e78e781c2d069d..999a226e6c532c7302309456d06565c98b0552ad 100644
+--- a/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java
++++ b/net/minecraft/world/entity/vehicle/minecart/NewMinecartBehavior.java
+@@ -521,6 +521,11 @@ public class NewMinecartBehavior extends MinecartBehavior {
+     }
+ 
+     public boolean pickupEntities(final AABB hitbox) {
++        // Mili start - Carpet: minecartTakePassengerMinVelocity (NaN = never pick up)
++        if (!fun.bm.mili.carpet.config.modules.GeneralCompatConfig.minecartCanTakePassenger(this.minecart.getDeltaMovement().horizontalDistanceSqr())) {
++            return false;
++        }
++        // Mili end
+         if (this.minecart.isRideable() && !this.minecart.isVehicle()) {
+             List<Entity> entities = this.level().getEntities(this.minecart, hitbox, EntitySelector.pushableBy(this.minecart));
+             if (!entities.isEmpty()) {
+diff --git a/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java b/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
+index 3c8694e75cabd68690d9139ecedc9e079db482c5..b8cbf190162300a803626a8d6c9979e2eead0636 100644
+--- a/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
++++ b/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
+@@ -366,7 +366,10 @@ public class OldMinecartBehavior extends MinecartBehavior {
+     @Override
+     public boolean pushAndPickupEntities() {
+         AABB hitbox = this.minecart.getBoundingBox().inflate(0.2F, 0.0, 0.2F);
+-        if (this.minecart.isRideable() && this.getDeltaMovement().horizontalDistanceSqr() >= 0.01) {
++        // Mili start - Carpet: minecartTakePassengerMinVelocity (NaN = never pick up)
++        boolean speedOk = fun.bm.mili.carpet.config.modules.GeneralCompatConfig.minecartCanTakePassenger(this.getDeltaMovement().horizontalDistanceSqr());
++        // Mili end
++        if (this.minecart.isRideable() && speedOk) {
+             List<Entity> entities = this.level().getEntities(this.minecart, hitbox, EntitySelector.pushableBy(this.minecart));
+             if (!entities.isEmpty()) {
+                 for (Entity entity : entities) {
+diff --git a/net/minecraft/world/inventory/AbstractContainerMenu.java b/net/minecraft/world/inventory/AbstractContainerMenu.java
+index 67812fa13df6a7537f658499677e19f38acddd8c..0b38e0ab3419d21dd455c3dded4877e79e1dda81 100644
+--- a/net/minecraft/world/inventory/AbstractContainerMenu.java
++++ b/net/minecraft/world/inventory/AbstractContainerMenu.java
+@@ -910,7 +910,7 @@ public abstract class AbstractContainerMenu {
+ 
+         float totalPercent = 0.0F;
+ 
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && container instanceof org.leavesmc.leaves.lithium.api.inventory.LithiumInventory optimizedInventory) return org.leavesmc.leaves.lithium.common.hopper.InventoryHelper.getLithiumStackList(optimizedInventory).getSignalStrength(container); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && container instanceof org.leavesmc.leaves.lithium.api.inventory.LithiumInventory optimizedInventory) return org.leavesmc.leaves.lithium.common.hopper.InventoryHelper.getLithiumStackList(optimizedInventory).getSignalStrength(container); // Leaves - Lithium Sleeping Block Entity
+         for (int i = 0; i < container.getContainerSize(); i++) {
+             ItemStack itemStack = container.getItem(i);
+             if (!itemStack.isEmpty()) {
+diff --git a/net/minecraft/world/item/ItemStack.java b/net/minecraft/world/item/ItemStack.java
+index dda6ad681cdd652ecaf186173492719c9459e3d3..1c7552acb07f15f07069c94b9d2ecabf6a649974 100644
+--- a/net/minecraft/world/item/ItemStack.java
++++ b/net/minecraft/world/item/ItemStack.java
+@@ -983,7 +983,7 @@ public final class ItemStack implements DataComponentHolder, ItemInstance, Chang
+     // CraftBukkit end
+ 
+     public <T> @Nullable T set(final DataComponentType<T> type, final @Nullable T value) {
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && type == DataComponents.ENCHANTMENTS && this.subscriber instanceof ChangeSubscriber.EnchantmentSubscriber<ItemStack> enchantmentSubscriber) enchantmentSubscriber.lithium$notifyAfterEnchantmentChange(this, this.subscriberData); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && type == DataComponents.ENCHANTMENTS && this.subscriber instanceof ChangeSubscriber.EnchantmentSubscriber<ItemStack> enchantmentSubscriber) enchantmentSubscriber.lithium$notifyAfterEnchantmentChange(this, this.subscriberData); // Leaves - Lithium Sleeping Block Entity
+         return this.components.set(type, value);
+     }
+ 
+@@ -1324,7 +1324,7 @@ public final class ItemStack implements DataComponentHolder, ItemInstance, Chang
+ 
+     public void setCount(final int count) {
+         // Leaves start - Lithium Sleeping Block Entity
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && count != this.count) {
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && count != this.count) {
+             if (this.subscriber instanceof ChangeSubscriber.CountChangeSubscriber<ItemStack> countChangeSubscriber) {
+                 countChangeSubscriber.lithium$notifyCount(this, this.subscriberData, count);
+             }
+diff --git a/net/minecraft/world/level/BaseCommandBlock.java b/net/minecraft/world/level/BaseCommandBlock.java
+index 47fe63e49a7cfb77f8fe5cc95ab9faf46d244ba9..bfb9916dcecd53d4cfc6b7f8688a9e23617c61ca 100644
+--- a/net/minecraft/world/level/BaseCommandBlock.java
++++ b/net/minecraft/world/level/BaseCommandBlock.java
+@@ -91,7 +91,7 @@ public abstract class BaseCommandBlock {
+     }
+ 
+     public boolean performCommand(final ServerLevel level) {
+-        if (!me.earthme.luminol.config.modules.experiment.CommandConfig.commandBlock) return false; // Folia - region threading // Luminol - Add experimental config for command block command execution
++        if (!fun.bm.mili.config.modules.experiment.CommandConfig.commandBlock) return false; // Folia - region threading // Luminol - Add experimental config for command block command execution
+         if (level.getGameTime() == this.lastExecution) {
+             return false;
+         }
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index ceb3629941576d7b1debb03a47bf7cf684b9e4a8..cad847c07801254094e90f9ac247ba1acd7afbba 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -143,7 +143,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     private final RegistryAccess registryAccess;
+     private final DamageSources damageSources;
+     private final PalettedContainerFactory palettedContainerFactory;
+-    public final me.earthme.luminol.utils.thread.RegionizedBlockableEventLoop regionizedBlockableEventLoop = new me.earthme.luminol.utils.thread.RegionizedBlockableEventLoop(this); // Luminol - Threading utilies
++    public final fun.bm.mili.utils.thread.RegionizedBlockableEventLoop regionizedBlockableEventLoop = new fun.bm.mili.utils.thread.RegionizedBlockableEventLoop(this); // Luminol - Threading utilies
+     private final java.util.concurrent.atomic.AtomicLong subTickCount = new java.util.concurrent.atomic.AtomicLong(); //private long subTickCount; // Folia - region threading
+ 
+     // CraftBukkit start
+@@ -1576,13 +1576,13 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     public <T extends Entity> void guardEntityTick(final Consumer<T> tick, final T entity) {
+         try {
+             tick.accept(entity);
+-        } catch (me.earthme.luminol.utils.EntityMoveOutOfRegionException moveOutOfRegionException) {  // Luminol - Teleport async if entity was moving to another region at once
++        } catch (fun.bm.mili.misc.EntityMoveOutOfRegionException moveOutOfRegionException) {  // Luminol - Teleport async if entity was moving to another region at once
+             // Luminol start - Teleport async if entity was moving to another region at once
+             final Entity ent = moveOutOfRegionException.getEntity();
+             var currPosition = ent.position();
+             var toPosition = moveOutOfRegionException.getMovement().add(currPosition);
+ 
+-            if (me.earthme.luminol.config.modules.fixes.FoliaEntityMovingFixConfig.warnOnDetected) {
++            if (fun.bm.mili.config.modules.fixes.FoliaEntityMovingFixConfig.warnOnDetected) {
+                 MinecraftServer.LOGGER.warn("Entity {} with entityId {} has tried moving to another region!",ent, ent.getId());
+             }
+ 
+@@ -1596,7 +1596,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+             ), null, 1L);
+             // Luminol end
+         } catch (Throwable t) {
+-            if (me.earthme.luminol.config.modules.experiment.DisableEntityCatchConfig.enabled) throw t; // Luminol
++            if (fun.bm.mili.config.modules.experiment.DisableEntityCatchConfig.enabled) throw t; // Luminol
+             // Paper start - Prevent block entity and entity crashes
+             final String msg = String.format("Entity threw exception at %s:%s,%s,%s", io.papermc.paper.util.MCUtil.getLevelName(entity.level()), entity.getX(), entity.getY(), entity.getZ());
+             MinecraftServer.LOGGER.error(msg, t);
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 95917d53078f3dcb7a9f5d9118c1f31a1c9e562f..78bd70a3f13c11c3c444842824ddb7a17c650aba 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -508,7 +508,15 @@ public final class NaturalSpawner {
+         ChunkPos pos = chunk.getPos();
+         int x = pos.getMinBlockX() + level.random.nextInt(16);
+         int z = pos.getMinBlockZ() + level.random.nextInt(16);
+-        int topEmptyY = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) + 1;
++        // Mili start - Carpet: naturalSpawningUse13Heightmap (Extra = ignore piston/slime/honey)
++        int surfaceY = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
++        if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.naturalSpawningUse13Heightmap) {
++            surfaceY = fun.bm.mili.carpet.NaturalSpawningUse13HeightmapCompatHelper.sampleHeightmap(
++                level, chunk, x, z, surfaceY, fun.bm.mili.carpet.config.modules.GeneralCompatConfig.naturalSpawningUse13HeightmapExtra
++            );
++        }
++        int topEmptyY = surfaceY + 1;
++        // Mili end
+         int y = Mth.randomBetweenInclusive(level.random, level.getMinY(), topEmptyY);
+         return new BlockPos(x, y, z);
+     }
+diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
+index 67f27d7c2a4f230023c661bfa0834838644fc93e..cafcdff5161061241f4e4715b6bc55a8c23c923a 100644
+--- a/net/minecraft/world/level/ServerExplosion.java
++++ b/net/minecraft/world/level/ServerExplosion.java
+@@ -474,6 +474,11 @@ public class ServerExplosion implements Explosion {
+     }
+ 
+     private void hurtEntities() {
++        // Mili start - Carpet: explosionNoEntityInfluence skips all entity damage and knockback
++        if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.explosionNoEntityInfluence) {
++            return;
++        }
++        // Mili end
+         if (!(this.radius < 1.0E-5F)) {
+             float doubleRadius = this.radius * 2.0F;
+             int x0 = Mth.floor(this.center.x - doubleRadius - 1.0);
+diff --git a/net/minecraft/world/level/block/ComposterBlock.java b/net/minecraft/world/level/block/ComposterBlock.java
+index 0c8cc60efc8999e76632c605fa7d2b0cfa347e17..6b0e7fdcde9759eabca3b447179afeb4b7c52de5 100644
+--- a/net/minecraft/world/level/block/ComposterBlock.java
++++ b/net/minecraft/world/level/block/ComposterBlock.java
+@@ -494,7 +494,7 @@ public class ComposterBlock extends Block implements WorldlyContainerHolder {
+                 }
+                 // Paper end - Add CompostItemEvent and EntityCompostItemEvent
+                 this.level.levelEvent(LevelEvent.COMPOSTER_FILL, this.pos, newState != this.state ? 1 : 0);
+-                if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.changed = false; // Leaves - Lithium Sleeping Block Entity
++                if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.changed = false; // Leaves - Lithium Sleeping Block Entity
+                 this.removeItemNoUpdate(0);
+             }
+         }
+diff --git a/net/minecraft/world/level/block/DiodeBlock.java b/net/minecraft/world/level/block/DiodeBlock.java
+index b79b457f0e618e680b072f0263c7e0481876c748..85cbdb5ec231033b2d60b8dd5c837d41d3040c60 100644
+--- a/net/minecraft/world/level/block/DiodeBlock.java
++++ b/net/minecraft/world/level/block/DiodeBlock.java
+@@ -179,7 +179,7 @@ public abstract class DiodeBlock extends HorizontalDirectionalBlock {
+     @Override
+     protected void onPlace(final BlockState state, final Level level, final BlockPos pos, final BlockState oldState, final boolean movedByPiston) {
+         this.updateNeighborsInFront(level, pos, state);
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this instanceof ComparatorBlock && !oldState.is(Blocks.COMPARATOR)) org.leavesmc.leaves.lithium.common.block.entity.inventory_comparator_tracking.ComparatorTracking.notifyNearbyBlockEntitiesAboutNewComparator(level, pos); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this instanceof ComparatorBlock && !oldState.is(Blocks.COMPARATOR)) org.leavesmc.leaves.lithium.common.block.entity.inventory_comparator_tracking.ComparatorTracking.notifyNearbyBlockEntitiesAboutNewComparator(level, pos); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     // Leaves start - behaviour 1.21.1-
+diff --git a/net/minecraft/world/level/block/DispenserBlock.java b/net/minecraft/world/level/block/DispenserBlock.java
+index 79bb8e34e7a7999b10e19cebc2a7b08ba3571684..18371b83d62b3ee693b6c08ae2ac14a35047942f 100644
+--- a/net/minecraft/world/level/block/DispenserBlock.java
++++ b/net/minecraft/world/level/block/DispenserBlock.java
+@@ -85,6 +85,7 @@ public class DispenserBlock extends BaseEntityBlock {
+     }
+ 
+     public void dispenseFrom(final ServerLevel level, final BlockState state, final BlockPos pos) {
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldSkipDispenserTick()) return; // Mili - TechMC dispenser tick rate
+         DispenserBlockEntity blockEntity = level.getBlockEntity(pos, BlockEntityTypes.DISPENSER).orElse(null);
+         if (blockEntity == null) {
+             LOGGER.warn("Ignoring dispensing attempt for Dispenser without matching block entity at {}", pos);
+diff --git a/net/minecraft/world/level/block/DropperBlock.java b/net/minecraft/world/level/block/DropperBlock.java
+index bdc8de231de7525a4bfb249fc6f5077b6112a2d7..153c3c52e31ecbe7f054402dd533825d46567cb7 100644
+--- a/net/minecraft/world/level/block/DropperBlock.java
++++ b/net/minecraft/world/level/block/DropperBlock.java
+@@ -46,6 +46,7 @@ public class DropperBlock extends DispenserBlock {
+ 
+     @Override
+     public void dispenseFrom(final ServerLevel level, final BlockState state, final BlockPos pos) {
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldSkipDispenserTick()) return; // Mili - TechMC dispenser tick rate
+         DispenserBlockEntity blockEntity = level.getBlockEntity(pos, BlockEntityTypes.DROPPER).orElse(null);
+         if (blockEntity == null) {
+             LOGGER.warn("Ignoring dispensing attempt for Dropper without matching block entity at {}", pos);
+diff --git a/net/minecraft/world/level/block/EndPortalBlock.java b/net/minecraft/world/level/block/EndPortalBlock.java
+index fbcf9261880cfce3f37071ea63f572c692d84cf4..58cb450caf595980bb535eaa79f166d66efadb78 100644
+--- a/net/minecraft/world/level/block/EndPortalBlock.java
++++ b/net/minecraft/world/level/block/EndPortalBlock.java
+@@ -77,7 +77,7 @@ public class EndPortalBlock extends BaseEntityBlock implements Portal {
+                 player.showEndCredits();
+             } else {
+                 // Luminol start - unsafe teleportation
+-                if (me.earthme.luminol.config.modules.fixes.UnsafeTeleportationConfig.enabled && !(entity instanceof net.minecraft.world.entity.player.Player)) {
++                if (fun.bm.mili.config.modules.fixes.UnsafeTeleportationConfig.enabled && !(entity instanceof net.minecraft.world.entity.player.Player)) {
+                     entity.endPortalLogicAsync(pos);
+                 }
+                 // Luminol end
+diff --git a/net/minecraft/world/level/block/FarmlandBlock.java b/net/minecraft/world/level/block/FarmlandBlock.java
+index ef55faf83e39c8dfd6bbe33c4943ed88bc473715..0a6647dda13348ece67cf8af023998fcfa6cd133 100644
+--- a/net/minecraft/world/level/block/FarmlandBlock.java
++++ b/net/minecraft/world/level/block/FarmlandBlock.java
+@@ -132,6 +132,11 @@ public class FarmlandBlock extends Block {
+                 return;
+             }
+             // CraftBukkit end
++            // Mili start - Carpet: farmlandTrampledDisabled keeps trampled farmland from turning to dirt
++            if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.farmlandTrampledDisabled) {
++                return;
++            }
++            // Mili end
+             turnToDirt(entity, state, level, pos);
+         }
+ 
+diff --git a/net/minecraft/world/level/block/HopperBlock.java b/net/minecraft/world/level/block/HopperBlock.java
+index 9cc6ca5b329f8cd62620b9cdbfcbf4c2b668d108..9e0bf35632837e3c596879b2a8a228dfbaf68f00 100644
+--- a/net/minecraft/world/level/block/HopperBlock.java
++++ b/net/minecraft/world/level/block/HopperBlock.java
+@@ -102,7 +102,7 @@ public class HopperBlock extends BaseEntityBlock implements org.leavesmc.leaves.
+             this.checkPoweredState(level, pos, state);
+             // Leaves start - Lithium Sleeping Block Entity
+             //invalidate caches of nearby hoppers when placing an update suppressed hopper
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && level.getBlockState(pos) != state) {
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && level.getBlockState(pos) != state) {
+                 for (Direction direction : UPDATE_SHAPE_ORDER) {
+                     BlockEntity hopper = level.lithium$getLoadedExistingBlockEntity(pos.relative(direction));
+                     if (hopper instanceof org.leavesmc.leaves.lithium.common.hopper.UpdateReceiver updateReceiver) {
+@@ -129,7 +129,7 @@ public class HopperBlock extends BaseEntityBlock implements org.leavesmc.leaves.
+     protected void neighborChanged(
+         final BlockState state, final Level level, final BlockPos pos, final Block block, final @Nullable Orientation orientation, final boolean movedByPiston
+     ) {
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && level.lithium$getLoadedExistingBlockEntity(pos) instanceof org.leavesmc.leaves.lithium.common.hopper.UpdateReceiver updateReceiver) updateReceiver.lithium$invalidateCacheOnUndirectedNeighborUpdate(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && level.lithium$getLoadedExistingBlockEntity(pos) instanceof org.leavesmc.leaves.lithium.common.hopper.UpdateReceiver updateReceiver) updateReceiver.lithium$invalidateCacheOnUndirectedNeighborUpdate(); // Leaves - Lithium Sleeping Block Entity
+         this.checkPoweredState(level, pos, state);
+     }
+ 
+diff --git a/net/minecraft/world/level/block/TripWireHookBlock.java b/net/minecraft/world/level/block/TripWireHookBlock.java
+index 3a0ffcc14bcabed686e9f91ee76142a936f58147..13f0d0f66d6562ef72d50cd03ec1b26122e86dcc 100644
+--- a/net/minecraft/world/level/block/TripWireHookBlock.java
++++ b/net/minecraft/world/level/block/TripWireHookBlock.java
+@@ -202,7 +202,7 @@ public class TripWireHookBlock extends Block {
+                     BlockState wireData = wireStates[i];
+                     if (wireData != null) {
+                         // Luminol start - tripwire and tripwireHook dupe
+-                        if (me.earthme.luminol.config.modules.function.TripwireBehaviorConfig.enabled) {
++                        if (fun.bm.mili.config.modules.function.TripwireBehaviorConfig.enabled) {
+                             level.setBlock(testPos, wireData.trySetValue(ATTACHED, attached), 3);
+                             level.getBlockState(testPos);
+                         } else {
+diff --git a/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java b/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
+index 534f258b7b2b2aae14d889c0494392e8e360c0df..191f1ccc7413f345536dcf107b806f4eaf1c50f6 100644
+--- a/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
+@@ -162,7 +162,7 @@ public abstract class AbstractFurnaceBlockEntity extends BaseContainerBlockEntit
+         this.recipesUsed.clear();
+         this.recipesUsed.putAll(input.read("RecipesUsed", RECIPES_USED_CODEC).orElse(Map.of()));
+         this.cookSpeedMultiplier = input.getDoubleOr("Paper.CookSpeedMultiplier", 1); // Paper - cook speed multiplier API
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+@@ -270,7 +270,7 @@ public abstract class AbstractFurnaceBlockEntity extends BaseContainerBlockEntit
+         if (changed) {
+             setChanged(level, pos, state);
+         }
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(state); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(state); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     private static void consumeFuel(final NonNullList<ItemStack> items, final ItemStack fuel) {
+diff --git a/net/minecraft/world/level/block/entity/BarrelBlockEntity.java b/net/minecraft/world/level/block/entity/BarrelBlockEntity.java
+index 00aa2d0269f636f6e4c12c1be98cf901e9be8558..5333b5ecd20747faed9da14d1c1ffb3be3d43087 100644
+--- a/net/minecraft/world/level/block/entity/BarrelBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BarrelBlockEntity.java
+@@ -129,7 +129,7 @@ public class BarrelBlockEntity extends RandomizableContainerBlockEntity implemen
+     @Override
+     protected void setItems(final NonNullList<ItemStack> items) {
+         this.items = items;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java b/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
+index b961ec1532937be513e12e5306a34e6cbff24aee..64f99b8bd1e1da69d0131550663ca9b89cd7a57f 100644
+--- a/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
+@@ -48,7 +48,7 @@ public abstract class BaseContainerBlockEntity extends BlockEntity implements Co
+         super.loadAdditional(input);
+         this.lockKey = LockCode.fromTag(input);
+         this.name = parseCustomNameSafe(input, "CustomName");
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this instanceof InventoryChangeTracker inventoryChangeTracker) inventoryChangeTracker.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this instanceof InventoryChangeTracker inventoryChangeTracker) inventoryChangeTracker.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java b/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
+index 91976d99c77bac73b51b9ed6e22dd16028eabd18..0041cdd77d9144816c4b76d9044d1563e04db900 100644
+--- a/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
+@@ -327,7 +327,7 @@ public class BeehiveBlockEntity extends BlockEntity {
+                     iterator.remove();
+                 }
+                 // Paper start - Fix bees aging inside; use exitTickCounter to keep actual bee life
+-                else if (level.paperConfig().entities.behavior.cooldownFailedBeehiveReleases) {
++                else if (!fun.bm.mili.farm.FarmToggles.tsm() && level.paperConfig().entities.behavior.cooldownFailedBeehiveReleases) { // Mili - TSM bypass failed-release cooldown
+                     data.exitTickCounter = data.occupant.minTicksInHive / 2;
+                 }
+                 // Paper end - Fix bees aging inside; use exitTickCounter to keep actual bee life
+diff --git a/net/minecraft/world/level/block/entity/BlockEntity.java b/net/minecraft/world/level/block/entity/BlockEntity.java
+index f8a6f3d4d6593ec416ce25a72871a5d40352480a..35df663d152b3d263d27b010463c8d4bde014b33 100644
+--- a/net/minecraft/world/level/block/entity/BlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BlockEntity.java
+@@ -227,7 +227,7 @@ public abstract class BlockEntity implements DebugValueSource, TypedInstance<Blo
+         if (this.level != null) {
+             if (IGNORE_TILE_UPDATES.get().booleanValue()) return; // Paper - Perf: Optimize Hoppers // Folia - region threading
+             setChanged(this.level, this.worldPosition, this.blockState);
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) lithium$handleSetChanged(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) lithium$handleSetChanged(); // Leaves - Lithium Sleeping Block Entity
+         }
+     }
+ 
+@@ -261,7 +261,7 @@ public abstract class BlockEntity implements DebugValueSource, TypedInstance<Blo
+     public void setRemoved() {
+         this.hasComparators = UNKNOWN; // Leaves - Lithium Sleeping Block Entity
+         this.remove = true;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.level != null && !this.level.isClientSide() && this instanceof InventoryChangeTracker inventoryChangeTracker) inventoryChangeTracker.lithium$emitRemoved(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.level != null && !this.level.isClientSide() && this instanceof InventoryChangeTracker inventoryChangeTracker) inventoryChangeTracker.lithium$emitRemoved(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public void clearRemoved() {
+@@ -306,7 +306,7 @@ public abstract class BlockEntity implements DebugValueSource, TypedInstance<Blo
+     public void setBlockState(final BlockState blockState) {
+         this.validateBlockState(blockState);
+         this.blockState = blockState;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$handleSetBlockState(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$handleSetBlockState(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     protected void applyImplicitComponents(final DataComponentGetter components) {
+diff --git a/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java b/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
+index 345ccc36cee017c21547138f7dee625f8c5a3fd5..e796b2c487d50507daa8693a72302cc92cf6f1d2 100644
+--- a/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
+@@ -139,7 +139,7 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+     }
+ 
+     public static void serverTick(final Level level, final BlockPos pos, final BlockState selfState, final BrewingStandBlockEntity entity) {
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(selfState); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(selfState); // Leaves - Lithium Sleeping Block Entity
+         ItemStack fuel = entity.items.get(4);
+         if (entity.fuel <= 0 && fuel.is(ItemTags.BREWING_FUEL)) {
+             // CraftBukkit start
+@@ -157,7 +157,7 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+                 fuel.shrink(1);
+             }
+             // CraftBukkit end
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+             setChanged(level, pos, selfState);
+         }
+ 
+@@ -172,7 +172,7 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+             } else if (!brewable || !ingredient.is(entity.ingredient)) {
+                 entity.brewTime = 0;
+             }
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+             setChanged(level, pos, selfState);
+         } else if (brewable && entity.fuel > 0) {
+             entity.fuel--;
+@@ -185,7 +185,7 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+             entity.brewTime = event.getBrewingTime(); // 400 -> event.getTotalBrewTime() // Paper - use brewing time from event
+             // CraftBukkit end
+             entity.ingredient = ingredient.getItem();
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+             setChanged(level, pos, selfState);
+         }
+ 
+@@ -294,7 +294,7 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+         }
+ 
+         this.fuel = input.getByteOr("Fuel", (byte)0);
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/CampfireBlockEntity.java b/net/minecraft/world/level/block/entity/CampfireBlockEntity.java
+index 04cfd5d63081d398619b7ebf9f5d6dd3f7e956b5..bd730ab134b3584e13a0df7626885c0ed74e0c9d 100644
+--- a/net/minecraft/world/level/block/entity/CampfireBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/CampfireBlockEntity.java
+@@ -111,7 +111,7 @@ public class CampfireBlockEntity extends BlockEntity implements Clearable, org.l
+ 
+         if (changed) {
+             setChanged(level, pos, state);
+-        } else if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
++        } else if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public static void cooldownTick(final Level level, final BlockPos pos, final BlockState state, final CampfireBlockEntity entity) {
+@@ -126,7 +126,7 @@ public class CampfireBlockEntity extends BlockEntity implements Clearable, org.l
+ 
+         if (changed) {
+             setChanged(level, pos, state);
+-        } else if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
++        } else if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public static void particleTick(final Level level, final BlockPos pos, final BlockState state, final CampfireBlockEntity entity) {
+@@ -183,7 +183,7 @@ public class CampfireBlockEntity extends BlockEntity implements Clearable, org.l
+             System.arraycopy(cookingState, 0, this.stopCooking, 0, Math.min(this.stopCooking.length, bytes.capacity()));
+         });
+         // Paper end - Add more Campfire API
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+@@ -235,7 +235,7 @@ public class CampfireBlockEntity extends BlockEntity implements Clearable, org.l
+                 this.cookingTime[slot] = event.getTotalCookTime(); // recipe.get().value().cookingTime() -> event.getTotalCookTime()
+                 // CraftBukkit end
+                 this.cookingProgress[slot] = 0;
+-                if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++                if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+                 this.items.set(slot, placeItem.consumeAndReturn(1, sourceEntity));
+                 serverLevel.gameEvent(GameEvent.BLOCK_CHANGE, this.getBlockPos(), GameEvent.Context.of(sourceEntity, this.getBlockState()));
+                 this.markUpdated();
+diff --git a/net/minecraft/world/level/block/entity/ChestBlockEntity.java b/net/minecraft/world/level/block/entity/ChestBlockEntity.java
+index d315c97d4ee289fd77385cb988a8b7c47eade0f1..d44f98def131e40cf135d4cda45b242b524ed653 100644
+--- a/net/minecraft/world/level/block/entity/ChestBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/ChestBlockEntity.java
+@@ -140,7 +140,7 @@ public class ChestBlockEntity extends RandomizableContainerBlockEntity implement
+ 
+     public static void lidAnimateTick(final Level level, final BlockPos pos, final BlockState state, final ChestBlockEntity entity) {
+         entity.chestLidController.tickLid();
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public static void playSound(final Level level, final BlockPos worldPosition, final BlockState blockState, final SoundEvent event) {
+@@ -162,7 +162,7 @@ public class ChestBlockEntity extends RandomizableContainerBlockEntity implement
+     @Override
+     public boolean triggerEvent(final int b0, final int b1) {
+         if (b0 == EVENT_SET_OPEN_COUNT) {
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.sleepingTicker != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.sleepingTicker != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+             this.chestLidController.shouldBeOpen(b1 > 0);
+             return true;
+         } else {
+@@ -200,7 +200,7 @@ public class ChestBlockEntity extends RandomizableContainerBlockEntity implement
+     @Override
+     protected void setItems(final NonNullList<ItemStack> items) {
+         this.items = items;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/CrafterBlockEntity.java b/net/minecraft/world/level/block/entity/CrafterBlockEntity.java
+index 1e6ff94fdbf6459bceb4f438ce1e615a5ce72085..ff6a8a3ce6f6468dd341caf4e1cda008a86bba98 100644
+--- a/net/minecraft/world/level/block/entity/CrafterBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/CrafterBlockEntity.java
+@@ -171,7 +171,7 @@ public class CrafterBlockEntity extends RandomizableContainerBlockEntity impleme
+             }
+         });
+         this.containerData.set(9, input.getIntOr("triggered", 0));
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+@@ -281,12 +281,12 @@ public class CrafterBlockEntity extends RandomizableContainerBlockEntity impleme
+                 level.setBlock(blockPos, blockState.setValue(CrafterBlock.CRAFTING, false), Block.UPDATE_ALL);
+             }
+         }
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && craftingTicksRemaining < 0) entity.checkSleep(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && craftingTicksRemaining < 0) entity.checkSleep(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public void setCraftingTicksRemaining(final int maxCraftingTicks) {
+         this.craftingTicksRemaining = maxCraftingTicks;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.isSleeping() && this.level != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public int getRedstoneSignal() {
+diff --git a/net/minecraft/world/level/block/entity/DispenserBlockEntity.java b/net/minecraft/world/level/block/entity/DispenserBlockEntity.java
+index 3604ffc9e85b0b34da7446ae13b7bfbbab374b9e..1c29b4369c65e1bb166b2e62cec41f10cffe91d0 100644
+--- a/net/minecraft/world/level/block/entity/DispenserBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/DispenserBlockEntity.java
+@@ -135,7 +135,7 @@ public class DispenserBlockEntity extends RandomizableContainerBlockEntity imple
+     @Override
+     protected void setItems(final NonNullList<ItemStack> items) {
+         this.items = items;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/EnderChestBlockEntity.java b/net/minecraft/world/level/block/entity/EnderChestBlockEntity.java
+index 1109013d0d321f96a11fc4eb437aecaf55e6104f..68287c9c79c0c7c9db12d91b7cf8eb3c062388a1 100644
+--- a/net/minecraft/world/level/block/entity/EnderChestBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/EnderChestBlockEntity.java
+@@ -66,13 +66,13 @@ public class EnderChestBlockEntity extends BlockEntity implements LidBlockEntity
+ 
+     public static void lidAnimateTick(final Level level, final BlockPos pos, final BlockState state, final EnderChestBlockEntity entity) {
+         entity.chestLidController.tickLid();
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleep(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+     public boolean triggerEvent(final int b0, final int b1) {
+         if (b0 == ChestBlock.EVENT_SET_OPEN_COUNT) {
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.sleepingTicker != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.sleepingTicker != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+             this.chestLidController.shouldBeOpen(b1 > 0);
+             return true;
+         } else {
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index cee39e4f20f2da65917de4cd58ab2711ad0d4656..88e4a6ce65a30addbe06d3178b408729106591f3 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -160,7 +160,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+     @Override
+     public void setBlockState(final BlockState blockState) {
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.level != null && !this.level.isClientSide() && blockState.getValue(HopperBlock.FACING) != this.getBlockState().getValue(HopperBlock.FACING)) this.invalidateCachedData(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.level != null && !this.level.isClientSide() && blockState.getValue(HopperBlock.FACING) != this.getBlockState().getValue(HopperBlock.FACING)) this.invalidateCachedData(); // Leaves - Lithium Sleeping Block Entity
+         super.setBlockState(blockState);
+         this.facing = blockState.getValue(HopperBlock.FACING);
+     }
+@@ -171,13 +171,14 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     }
+ 
+     public static void pushItemsTick(final Level level, final BlockPos pos, final BlockState state, final HopperBlockEntity entity) {
++        if (fun.bm.mili.misc.TechnicalMCOptimizer.shouldSkipHopperTick()) { return; } // Mili - TechMC hopper tick rate
+         entity.cooldownTime--;
+         entity.tickedGameTime = level.getRedstoneGameTime(); // Folia - region threading
+         if (!entity.isOnCooldown()) {
+             entity.setCooldown(0);
+             // Spigot start
+             boolean result = tryMoveItems(level, pos, state, entity, () -> suckInItems(level, entity));
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleepingConditions(); // Leaves - Lithium Sleeping Block Entity
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) entity.checkSleepingConditions(); // Leaves - Lithium Sleeping Block Entity
+             if (!result && entity.level.spigotConfig.hopperCheck > 1) {
+                 entity.setCooldown(entity.level.spigotConfig.hopperCheck);
+             }
+@@ -256,6 +257,24 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             }
+             // Leaves end - Wool hopper counter
+ 
++            // Mili start - Carpet TIS: hopperXpCounters absorbs experience orbs into the wool counter
++            if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.hopperXpCounters
++                    && org.leavesmc.leaves.util.XpCounter.isEnabled()) {
++                net.minecraft.world.item.DyeColor xpWoolColor = org.leavesmc.leaves.util.WoolUtils.getWoolColorAtPosition(
++                        level, entity.getBlockPos().relative(state.getValue(HopperBlock.FACING)));
++                if (xpWoolColor != null) {
++                    AABB suckAabb = entity.getSuckAabb().move(entity.getLevelX() - 0.5, entity.getLevelY() - 0.5, entity.getLevelZ() - 0.5);
++                    List<net.minecraft.world.entity.ExperienceOrb> orbs = level.getEntitiesOfClass(
++                            net.minecraft.world.entity.ExperienceOrb.class, suckAabb,
++                            net.minecraft.world.entity.EntitySelector.ENTITY_STILL_ALIVE);
++                    for (net.minecraft.world.entity.ExperienceOrb orb : orbs) {
++                        org.leavesmc.leaves.util.XpCounter.add(level.getServer(), xpWoolColor, orb.getValue());
++                        orb.remove(net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
++                    }
++                }
++            }
++            // Mili end
++
+             if (changed) {
+                 entity.setCooldown(level.spigotConfig.hopperTransfer); // Spigot
+                 // Leaves start - Wool hopper counter
+@@ -266,7 +285,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+                 // Leaves end - Wool hopper counter
+                 setChanged(level, pos, state);
+                 // Leaves start - Lithium Sleeping Block Entity
+-                if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled
++                if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled
+                         && !entity.isOnCooldown()
+                         && !entity.isSleeping()
+                         && !state.getValue(HopperBlock.ENABLED)) {
+@@ -542,14 +561,14 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             }
+         }
+         // Leaves end - hopper counter
+-        Container container = me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled ? self.getInsertInventory(level) : getAttachedContainer(level, blockPos, self); // Leaves - Lithium Sleeping Block Entity
++        Container container = fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled ? self.getInsertInventory(level) : getAttachedContainer(level, blockPos, self); // Leaves - Lithium Sleeping Block Entity
+         if (container == null) {
+             return false;
+         }
+ 
+         Direction direction = self.facing.getOpposite();
+         // Leaves start - Lithium Sleeping Block Entity
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) {
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) {
+             Boolean res = lithiumInsert(level, blockPos, self, container);
+             if (res != null) {
+                 return res;
+@@ -631,12 +650,12 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         io.papermc.paper.threadedregions.RegionizedWorldData worldData = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegionizedWorldData(); // Folia - region threading
+         BlockPos blockPos = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY() + 1.0, hopper.getLevelZ());
+         BlockState blockState = level.getBlockState(blockPos);
+-        Container sourceContainer = me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled ? getExtractInventory(level, hopper, blockPos, blockState) : getSourceContainer(level, hopper, blockPos, blockState); // Leaves - Lithium Sleeping Block Entity
++        Container sourceContainer = fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled ? getExtractInventory(level, hopper, blockPos, blockState) : getSourceContainer(level, hopper, blockPos, blockState); // Leaves - Lithium Sleeping Block Entity
+         if (sourceContainer != null) {
+             Direction direction = Direction.DOWN;
+             worldData.skipPullModeEventFire = worldData.skipHopperEvents; // Paper - Perf: Optimize Hoppers // Folia - region threading
+             // Leaves start - Lithium Sleeping Block Entity
+-            if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) {
++            if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) {
+                 Boolean res = lithiumExtract(level, hopper, sourceContainer);
+                 if (res != null) {
+                     return res;
+@@ -656,7 +675,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+                 && blockState.isCollisionShapeFullBlock(level, blockPos)
+                 && !blockState.is(BlockTags.DOES_NOT_BLOCK_HOPPERS);
+             if (!isBlocked) {
+-                for (ItemEntity entity : me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled ? lithiumGetInputItemEntities(level, hopper) : getItemsAtAndAbove(level, hopper)) { // Leaves - Lithium Sleeping Block Entity
++                for (ItemEntity entity : fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled ? lithiumGetInputItemEntities(level, hopper) : getItemsAtAndAbove(level, hopper)) { // Leaves - Lithium Sleeping Block Entity
+                     if (addItem(hopper, entity)) {
+                         return true;
+                     }
+@@ -906,7 +925,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+     public void setCooldown(final int time) {
+         // Leaves start - Lithium Sleeping Block Entity
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) {
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) {
+             if (time == 7) {
+                 if (this.tickedGameTime == Long.MAX_VALUE) {
+                     this.sleepOnlyCurrentTick();
+@@ -937,7 +956,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     @Override
+     protected void setItems(final NonNullList<ItemStack> items) {
+         this.items = items;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public static void entityInside(final Level level, final BlockPos pos, final BlockState blockState, final Entity entity, final HopperBlockEntity hopper) {
+diff --git a/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java b/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
+index 2c27de099c203b51b0fb317a8160402b3189e41c..d354fad4b2a90afe251f710e79b27965f32e11d9 100644
+--- a/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
+@@ -134,7 +134,7 @@ public class ShulkerBoxBlockEntity extends RandomizableContainerBlockEntity impl
+                     doNeighborUpdates(level, pos, blockState);
+                 }
+         }
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.animationStatus == ShulkerBoxBlockEntity.AnimationStatus.CLOSED && this.progressOld == 0.0f && this.progress == 0.0f) this.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.animationStatus == ShulkerBoxBlockEntity.AnimationStatus.CLOSED && this.progressOld == 0.0f && this.progress == 0.0f) this.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public ShulkerBoxBlockEntity.AnimationStatus getAnimationStatus() {
+@@ -175,7 +175,7 @@ public class ShulkerBoxBlockEntity extends RandomizableContainerBlockEntity impl
+ 
+     @Override
+     public boolean triggerEvent(final int b0, final int b1) {
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.sleepingTicker != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && this.sleepingTicker != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+         if (b0 == EVENT_SET_OPEN_COUNT) {
+             this.openCount = b1;
+             if (b1 == 0) {
+@@ -271,7 +271,7 @@ public class ShulkerBoxBlockEntity extends RandomizableContainerBlockEntity impl
+     @Override
+     protected void setItems(final NonNullList<ItemStack> items) {
+         this.itemStacks = items;
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$emitStackListReplaced(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/TheEndGatewayBlockEntity.java b/net/minecraft/world/level/block/entity/TheEndGatewayBlockEntity.java
+index fdf220424f7693a7ea3ae385ddd771720825b0f7..45ab79239733acea527fbf46e8db2688a91c3287 100644
+--- a/net/minecraft/world/level/block/entity/TheEndGatewayBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/TheEndGatewayBlockEntity.java
+@@ -196,7 +196,7 @@ public class TheEndGatewayBlockEntity extends TheEndPortalBlockEntity {
+         final org.bukkit.Location orginalPortalLocation = io.papermc.paper.util.MCUtil.toLocation(toTeleport.level(), portalPos);
+         final org.bukkit.Location targetPortalLocation = io.papermc.paper.util.MCUtil.toLocation(portalWorld, teleportPos);
+ 
+-        final me.earthme.luminol.api.portal.PortalLocateEvent portalLocateEvent = new me.earthme.luminol.api.portal.PortalLocateEvent(
++        final fun.bm.mili.api.portal.PortalLocateEvent portalLocateEvent = new fun.bm.mili.api.portal.PortalLocateEvent(
+                 orginalPortalLocation,
+                 targetPortalLocation
+         );
+diff --git a/net/minecraft/world/level/block/state/BlockBehaviour.java b/net/minecraft/world/level/block/state/BlockBehaviour.java
+index 1febf7c35404ead1c69e61166ce039bc5561ca09..a6ba0bbb194b77abaf8d8a2dfae8332a34c76ddf 100644
+--- a/net/minecraft/world/level/block/state/BlockBehaviour.java
++++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
+@@ -155,7 +155,7 @@ public abstract class BlockBehaviour implements FeatureElement, org.leavesmc.lea
+         final BlockState neighbourState,
+         final RandomSource random
+     ) {
+-        if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$handleShapeUpdate(level, state, pos, neighbourPos, neighbourState); // Leaves - Lithium Sleeping Block Entity /* Triggers when a shape update (= update that observers can detect) is sent */
++        if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) this.lithium$handleShapeUpdate(level, state, pos, neighbourPos, neighbourState); // Leaves - Lithium Sleeping Block Entity /* Triggers when a shape update (= update that observers can detect) is sent */
+         return state;
+     }
+ 
+diff --git a/net/minecraft/world/level/chunk/ChunkGenerator.java b/net/minecraft/world/level/chunk/ChunkGenerator.java
+index bac2047025bf133d14438b5f667bb12401b5cdca..dad3cf634a45b6fecef92bd8eaf21d18a47df61c 100644
+--- a/net/minecraft/world/level/chunk/ChunkGenerator.java
++++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+@@ -348,7 +348,7 @@ public abstract class ChunkGenerator {
+                 .collect(Collectors.groupingBy(structure -> structure.step().ordinal()));
+             List<FeatureSorter.StepFeatureData> featureList = this.featuresPerStep.get();
+             // Leaf start - Matter - Secure Seed
+-            WorldgenRandom random = me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled
++            WorldgenRandom random = fun.bm.mili.config.modules.function.SecureSeedConfig.enabled
+                     ? new su.plo.matter.WorldgenCryptoRandom(origin.getX(), origin.getZ(), su.plo.matter.Globals.Salt.UNDEFINED, 0)
+                     : new WorldgenRandom(new XoroshiroRandomSource(RandomSupport.generateUniqueSeed()));
+             // Leaf end - Matter - Secure Seed
+@@ -577,7 +577,7 @@ public abstract class ChunkGenerator {
+                                 options.addAll(structures);
+                                 // Leaf start - Matter - Secure Seed
+                                 WorldgenRandom random;
+-                                if (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled) {
++                                if (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled) {
+                                     random = new su.plo.matter.WorldgenCryptoRandom(sourceChunkPos.x(), sourceChunkPos.z(), su.plo.matter.Globals.Salt.GENERATE_FEATURE, 0);
+                                 } else {
+                                     random = new WorldgenRandom(new LegacyRandomSource(0L));
+diff --git a/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java b/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java
+index 9d91679a2696c065cd99cd6ce395c0d00c9dd933..5b1993196fb89551824163f856dafa4ebed95bc4 100644
+--- a/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java
++++ b/net/minecraft/world/level/chunk/ChunkGeneratorStructureState.java
+@@ -204,11 +204,11 @@ public class ChunkGeneratorStructureState {
+         int spread = placement.spread();
+         HolderSet<Biome> preferredBiomes = placement.preferredBiomes();
+         // Leaf start - Matter - Secure Seed
+-        RandomSource random = me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled
++        RandomSource random = fun.bm.mili.config.modules.function.SecureSeedConfig.enabled
+                 ? new su.plo.matter.WorldgenCryptoRandom(0, 0, su.plo.matter.Globals.Salt.STRONGHOLDS, 0)
+                 :RandomSource.create();
+         // Leaf end - Matter - Secure Seed
+-        if (!me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled) {
++        if (!fun.bm.mili.config.modules.function.SecureSeedConfig.enabled) {
+         //Paper start - Add missing structure set seed configs
+         if (this.conf.strongholdSeed != null && structureSet.is(net.minecraft.world.level.levelgen.structure.BuiltinStructureSets.STRONGHOLDS)) {
+             random.setSeed(this.conf.strongholdSeed);
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 5aa4cefc210c777870622d0094bad2f957af6314..453cf21e5a67e78e335861d622a028fb9ac581fd 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -941,14 +941,14 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             this.tickersInLevel.compute(blockEntity.getBlockPos(), (blockPos, existingTicker) -> {
+                 TickingBlockEntity actualTicker = this.createTicker(blockEntity, ticker);
+                 if (existingTicker != null) {
+-                    if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && blockEntity instanceof org.leavesmc.leaves.lithium.common.block.entity.SleepingBlockEntity sleepingBlockEntity) sleepingBlockEntity.lithium$setTickWrapper(existingTicker); // Leaves - Lithium Sleeping Block Entity
+-                    if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) existingTicker.createdBy = blockEntity; // Luminol - Region threading for lithium sleeping block entity
++                    if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && blockEntity instanceof org.leavesmc.leaves.lithium.common.block.entity.SleepingBlockEntity sleepingBlockEntity) sleepingBlockEntity.lithium$setTickWrapper(existingTicker); // Leaves - Lithium Sleeping Block Entity
++                    if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) existingTicker.createdBy = blockEntity; // Luminol - Region threading for lithium sleeping block entity
+                     existingTicker.rebind(actualTicker);
+                     return (LevelChunk.RebindableTickingBlockEntityWrapper)existingTicker;
+                 } else if (this.isInLevel()) {
+                     LevelChunk.RebindableTickingBlockEntityWrapper result = new LevelChunk.RebindableTickingBlockEntityWrapper(actualTicker);
+-                    if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && blockEntity instanceof org.leavesmc.leaves.lithium.common.block.entity.SleepingBlockEntity sleepingBlockEntity) sleepingBlockEntity.lithium$setTickWrapper(result); // Leaves - Lithium Sleeping Block Entity
+-                    if (me.earthme.luminol.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) result.createdBy = blockEntity; // Luminol - Region threading for lithium sleeping block entity
++                    if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled && blockEntity instanceof org.leavesmc.leaves.lithium.common.block.entity.SleepingBlockEntity sleepingBlockEntity) sleepingBlockEntity.lithium$setTickWrapper(result); // Leaves - Lithium Sleeping Block Entity
++                    if (fun.bm.mili.config.modules.optimizations.LeavesSleepingBlockEntityConfig.enabled) result.createdBy = blockEntity; // Luminol - Region threading for lithium sleeping block entity
+                     this.level.addBlockEntityTicker(result);
+                     return result;
+                 } else {
+diff --git a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+index 0e208eac6b7aed80a2c2484d8bc86e1e86c8ae63..5b6d86293eda8068a141d05fe9eabb5d49010682 100644
+--- a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
++++ b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+@@ -59,7 +59,7 @@ public class RegionFileStorage implements AutoCloseable, ca.spottedleaf.moonrise
+     }
+     // Luminol start - Configurable region file format
+     public static abomination.IRegionFile createNew(RegionStorageInfo info, Path filePath, Path folder, boolean sync) throws IOException{
+-        final me.earthme.luminol.enums.EnumRegionFormat regionFormat = me.earthme.luminol.config.modules.function.RegionFormatConfig.regionFormat;
++        final fun.bm.mili.enums.EnumRegionFormat regionFormat = fun.bm.mili.config.modules.function.RegionFormatConfig.regionFormat;
+         final String fullFileName = filePath.getFileName().toString();
+         final String[] fullNameSplit = fullFileName.split("\\.");
+         final String extensionName = fullNameSplit[fullNameSplit.length - 1];
+@@ -69,11 +69,11 @@ public class RegionFileStorage implements AutoCloseable, ca.spottedleaf.moonrise
+             throw new IOException("Invalid region file format: " + extensionName + " expected " + regionFormat.getArgument());
+         }
+ 
+-        return regionFormat.getCreator().create(new me.earthme.luminol.utils.RegionCreatorInfo(info, filePath, folder, sync));
++        return regionFormat.getCreator().create(new fun.bm.mili.misc.RegionCreatorInfo(info, filePath, folder, sync));
+     }
+ 
+     public static String getExtensionName() {
+-        return "." + me.earthme.luminol.config.modules.function.RegionFormatConfig.regionFormat.getArgument();
++        return "." + fun.bm.mili.config.modules.function.RegionFormatConfig.regionFormat.getArgument();
+     }
+     // Luminol end
+ 
+diff --git a/net/minecraft/world/level/dimension/end/DragonRespawnStage.java b/net/minecraft/world/level/dimension/end/DragonRespawnStage.java
+index 8d33e8888980f57d4f6d502b4f6912a5f56eff06..92a6e1ce8bcb6a3670dd3ba64f77d5c8deb15cca 100644
+--- a/net/minecraft/world/level/dimension/end/DragonRespawnStage.java
++++ b/net/minecraft/world/level/dimension/end/DragonRespawnStage.java
+@@ -55,6 +55,11 @@ public enum DragonRespawnStage implements StringRepresentable {
+                             respawnCrystal.setBeamTarget(new BlockPos(spike.getCenterX(), spike.getHeight() + 1, spike.getCenterZ()));
+                         }
+                     } else {
++                        // Mili start - Carpet: preventEndSpikeRespawn keeps the existing obsidian spikes
++                        if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.preventEndSpikeRespawn) {
++                            return;
++                        }
++                        // Mili end
+                         int radius = 10;
+ 
+                         for (BlockPos pos : BlockPos.betweenClosed(
+diff --git a/net/minecraft/world/level/levelgen/Heightmap.java b/net/minecraft/world/level/levelgen/Heightmap.java
+index 7eed6c12ed4fa9c47ae5b34bdd05e9a360c9b06b..0b5ef7327ebfe581069472a7f57133201f285afa 100644
+--- a/net/minecraft/world/level/levelgen/Heightmap.java
++++ b/net/minecraft/world/level/levelgen/Heightmap.java
+@@ -128,7 +128,7 @@ public class Heightmap {
+         if (rawData.length == data.length) {
+             System.arraycopy(data, 0, rawData, 0, data.length);
+         } else {
+-            if (!me.earthme.luminol.config.modules.misc.DisableWarningConfig.disableHeightmapWarning)
++            if (!fun.bm.mili.config.modules.misc.DisableWarningConfig.disableHeightmapWarning)
+                 LOGGER.warn("Ignoring heightmap data for chunk {}, size does not match; expected: {}, got: {}", chunk.getPos(), rawData.length, data.length);
+             primeHeightmaps(chunk, EnumSet.of(type));
+         }
+diff --git a/net/minecraft/world/level/levelgen/RandomState.java b/net/minecraft/world/level/levelgen/RandomState.java
+index 3f19144ff107aab9f21f9df8e6607d459ce6a977..a3aa5c272bfcc938201d2493cb4884ae0443a245 100644
+--- a/net/minecraft/world/level/levelgen/RandomState.java
++++ b/net/minecraft/world/level/levelgen/RandomState.java
+@@ -35,17 +35,17 @@ public final class RandomState {
+     private RandomState(final NoiseGeneratorSettings settings, final HolderGetter<NormalNoise.NoiseParameters> noises, final long seed) {
+         // this.random = settings.getRandomSource().newInstance(seed).forkPositional(); // Luminol - Add secure seed V2 with Blake3
+         // Luminol start - Add secure seed V2 with Blake3
+-        final long[] secureWorldSeed = (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled && me.earthme.luminol.config.modules.function.SecureSeedConfig.version == 2)
++        final long[] secureWorldSeed = (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled && fun.bm.mili.config.modules.function.SecureSeedConfig.version == 2)
+             ? su.plo.matter.HashingV2.expandLevelSeedTo1024Bits(seed)
+             : null;
+ 
+-        long terrainSeed = (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled && me.earthme.luminol.config.modules.function.SecureSeedConfig.version == 2)
++        long terrainSeed = (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled && fun.bm.mili.config.modules.function.SecureSeedConfig.version == 2)
+             ? su.plo.matter.HashingV2.getTerrainSeed(secureWorldSeed, su.plo.matter.HashingV2.TerrainType.BASE_TERRAIN)
+             : seed;
+-        long aquiferSeed = (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled && me.earthme.luminol.config.modules.function.SecureSeedConfig.version == 2)
++        long aquiferSeed = (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled && fun.bm.mili.config.modules.function.SecureSeedConfig.version == 2)
+             ? su.plo.matter.HashingV2.getTerrainSeed(secureWorldSeed, su.plo.matter.HashingV2.TerrainType.AQUIFER)
+             : seed;
+-        long oreSeed = (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled && me.earthme.luminol.config.modules.function.SecureSeedConfig.version == 2)
++        long oreSeed = (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled && fun.bm.mili.config.modules.function.SecureSeedConfig.version == 2)
+             ? su.plo.matter.HashingV2.getTerrainSeed(secureWorldSeed, su.plo.matter.HashingV2.TerrainType.ORE)
+             : seed;
+         // Luminol end
+@@ -65,7 +65,7 @@ public final class RandomState {
+ 
+             private RandomSource newLegacyInstance(final long seedOffset) {
+                 // Luminol start - Add secure seed V2 with Blake3
+-                if (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled && me.earthme.luminol.config.modules.function.SecureSeedConfig.version == 2) {
++                if (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled && fun.bm.mili.config.modules.function.SecureSeedConfig.version == 2) {
+                     long climateSeed = su.plo.matter.HashingV2.getTerrainSeed(secureWorldSeed, su.plo.matter.HashingV2.TerrainType.CLIMATE);
+                     return new su.plo.matter.WorldgenCryptoRandom(0, 0, su.plo.matter.Globals.Salt.UNDEFINED, climateSeed + seedOffset);
+                 }
+@@ -98,7 +98,7 @@ public final class RandomState {
+                     return function instanceof DensityFunctions.EndIslandDensityFunction
+                         //? new DensityFunctions.EndIslandDensityFunction(seed) // Luminol - Add secure seed V2 with Blake3
+                         // Luminol start - Add secure seed V2 with Blake3
+-                        ? new DensityFunctions.EndIslandDensityFunction((me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled && me.earthme.luminol.config.modules.function.SecureSeedConfig.version == 2)
++                        ? new DensityFunctions.EndIslandDensityFunction((fun.bm.mili.config.modules.function.SecureSeedConfig.enabled && fun.bm.mili.config.modules.function.SecureSeedConfig.version == 2)
+                             ? su.plo.matter.HashingV2.getTerrainSeed(secureWorldSeed, su.plo.matter.HashingV2.TerrainType.SURFACE)
+                             : seed)
+                        // Luminol end
+diff --git a/net/minecraft/world/level/levelgen/WorldOptions.java b/net/minecraft/world/level/levelgen/WorldOptions.java
+index 38495536001442b1591251d7625ccdad4b73caf3..b3bf766b44c5cc54c404cc75ab4a8e8f03afd94f 100644
+--- a/net/minecraft/world/level/levelgen/WorldOptions.java
++++ b/net/minecraft/world/level/levelgen/WorldOptions.java
+@@ -12,7 +12,7 @@ import org.apache.commons.lang3.StringUtils;
+ public class WorldOptions {
+     // Leaf start - Matter - Secure Seed
+     private static final com.google.gson.Gson gson = new com.google.gson.Gson();
+-    private static final boolean isSecureSeedEnabled = me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled;
++    private static final boolean isSecureSeedEnabled = fun.bm.mili.config.modules.function.SecureSeedConfig.enabled;
+     public static final MapCodec<WorldOptions> CODEC = RecordCodecBuilder.mapCodec(
+             // Leaf start - Matter - Secure Seed
+             i -> isSecureSeedEnabled
+diff --git a/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java b/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
+index 2293d61439b0ad9e9b2617c3c13f5766ccf51f30..8e6f2ebc2861c1d38a8bdcdcbd2ce25ad4f6c134 100644
+--- a/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/EndPlatformFeature.java
+@@ -31,7 +31,7 @@ public class EndPlatformFeature extends Feature<NoneFeatureConfiguration> {
+         // Luminol start - tripwire behavior modifier
+         java.util.List<BlockPos> blockList1 = new java.util.ArrayList<>();
+         java.util.List<BlockPos> blockList2 = new java.util.ArrayList<>();
+-        boolean flag21 = me.earthme.luminol.config.modules.function.TripwireBehaviorConfig.behaviorMode == me.earthme.luminol.enums.EnumTripwireBehavior.VANILLA21;
++        boolean flag21 = fun.bm.mili.config.modules.function.TripwireBehaviorConfig.behaviorMode == fun.bm.mili.enums.EnumTripwireBehavior.VANILLA21;
+         for (int dz = -2; dz <= 2; dz++) {
+             for (int dx = -2; dx <= 2; dx++) {
+                 for (int dy = -1; dy < 3; dy++) {
+@@ -40,12 +40,12 @@ public class EndPlatformFeature extends Feature<NoneFeatureConfiguration> {
+                     if (!blockList.getBlockState(blockPos).is(block)) { // CraftBukkit
+                         if (dropResources) {
+                             boolean flag = false;
+-                            if (me.earthme.luminol.config.modules.function.TripwireBehaviorConfig.enabled) {
+-                                switch (me.earthme.luminol.config.modules.function.TripwireBehaviorConfig.behaviorMode) {
+-                                    case me.earthme.luminol.enums.EnumTripwireBehavior.VANILLA20: {
++                            if (fun.bm.mili.config.modules.function.TripwireBehaviorConfig.enabled) {
++                                switch (fun.bm.mili.config.modules.function.TripwireBehaviorConfig.behaviorMode) {
++                                    case fun.bm.mili.enums.EnumTripwireBehavior.VANILLA20: {
+                                         flag = true;
+                                     }
+-                                    case me.earthme.luminol.enums.EnumTripwireBehavior.MIXED: {
++                                    case fun.bm.mili.enums.EnumTripwireBehavior.MIXED: {
+                                         net.minecraft.world.level.block.state.BlockState state = newLevel.getBlockState(blockPos);
+                                         if (state.is(Blocks.TRIPWIRE)) {
+                                             if (state.getValue(net.minecraft.world.level.block.TripWireBlock.DISARMED)) {
+@@ -79,7 +79,7 @@ public class EndPlatformFeature extends Feature<NoneFeatureConfiguration> {
+             if (portalEvent.isCancelled()) return;
+         }
+ 
+-        if (flag21 || !me.earthme.luminol.config.modules.function.TripwireBehaviorConfig.enabled) {
++        if (flag21 || !fun.bm.mili.config.modules.function.TripwireBehaviorConfig.enabled) {
+             if (dropResources) {
+                 blockList.placeBlocks(state -> newLevel.destroyBlock(state.getPosition(), true, null));
+             } else {
+diff --git a/net/minecraft/world/level/levelgen/feature/GeodeFeature.java b/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
+index 55abc8e32d9dabbb5699d6eff109f4067c452098..4f269a04050fd4d7358f5a33cc34f938760df9a7 100644
+--- a/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
+@@ -44,7 +44,7 @@ public class GeodeFeature extends Feature<GeodeConfiguration> {
+         List<Pair<BlockPos, Integer>> points = Lists.newLinkedList();
+         int numPoints = config.distributionPoints().sample(random);
+         // Leaf start - Matter - Secure Seed
+-        WorldgenRandom random1 = me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled
++        WorldgenRandom random1 = fun.bm.mili.config.modules.function.SecureSeedConfig.enabled
+                 ? new su.plo.matter.WorldgenCryptoRandom(0, 0, su.plo.matter.Globals.Salt.GEODE_FEATURE, 0)
+                 : new WorldgenRandom(new LegacyRandomSource(level.getSeed()));
+         // Leaf end - Matter - Secure Seed
+diff --git a/net/minecraft/world/level/levelgen/structure/Structure.java b/net/minecraft/world/level/levelgen/structure/Structure.java
+index a3a1ab1b610fd0f75c4d5cc96ab921e47d0cfea7..742e6eb1311e578709f58ff317e6c0f83cd2caf0 100644
+--- a/net/minecraft/world/level/levelgen/structure/Structure.java
++++ b/net/minecraft/world/level/levelgen/structure/Structure.java
+@@ -249,7 +249,7 @@ public abstract class Structure {
+ 
+         private static WorldgenRandom makeRandom(final long seed, final ChunkPos chunkPos) {
+             // Leaf start - Matter - Secure Seed
+-            if (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled) {
++            if (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled) {
+                 return new su.plo.matter.WorldgenCryptoRandom(chunkPos.x(), chunkPos.z(), su.plo.matter.Globals.Salt.GENERATE_FEATURE, seed);
+             }
+             // Leaf end - Matter - Secure Seed
+diff --git a/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java b/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java
+index 8fcb08d7ffc90d2d46375faecd17774483a4560a..594405a60d5906f07fb4e982b68e1c3c58de98bc 100644
+--- a/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java
++++ b/net/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement.java
+@@ -69,7 +69,7 @@ public class RandomSpreadStructurePlacement extends StructurePlacement {
+         int spacedGridZ = Math.floorDiv(sourceZ, this.spacing);
+         // Leaf start - Matter - Secure Seed
+         WorldgenRandom random;
+-        if (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled) {
++        if (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled) {
+             random = new su.plo.matter.WorldgenCryptoRandom(spacedGridX, spacedGridZ, su.plo.matter.Globals.Salt.POTENTIONAL_FEATURE, this.salt);
+         } else {
+             random = new WorldgenRandom(new LegacyRandomSource(0L));
+diff --git a/net/minecraft/world/level/levelgen/structure/placement/StructurePlacement.java b/net/minecraft/world/level/levelgen/structure/placement/StructurePlacement.java
+index 1a5690b793ad6c30690fc9659c7f1746c55e5997..3ca314e4537db4bf740b9b3a0cf1bf39148b9c65 100644
+--- a/net/minecraft/world/level/levelgen/structure/placement/StructurePlacement.java
++++ b/net/minecraft/world/level/levelgen/structure/placement/StructurePlacement.java
+@@ -139,7 +139,7 @@ public abstract class StructurePlacement {
+     private static boolean legacyArbitrarySaltProbabilityReducer(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs
+         // Leaf start - Matter - Secure Seed
+         WorldgenRandom random;
+-        if (me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled) {
++        if (fun.bm.mili.config.modules.function.SecureSeedConfig.enabled) {
+             random = new su.plo.matter.WorldgenCryptoRandom(sourceX, sourceZ, su.plo.matter.Globals.Salt.UNDEFINED, saltOverride != null ? saltOverride : HIGHLY_ARBITRARY_RANDOM_SALT);
+         } else {
+             random = new WorldgenRandom(new LegacyRandomSource(0L));
+diff --git a/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java b/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java
+index 484977ebf2cd7b75b228ebd7246fe602c2a271d1..f414b9bc3c09c6d7abd07eef1ef1d6482c3bb6d5 100644
+--- a/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java
++++ b/net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement.java
+@@ -65,7 +65,7 @@ public class JigsawPlacement {
+         StructureTemplateManager structureTemplateManager = context.structureTemplateManager();
+         LevelHeightAccessor heightAccessor = context.heightAccessor();
+         // Leaf start - Matter - Secure Seed
+-        WorldgenRandom random = me.earthme.luminol.config.modules.function.SecureSeedConfig.enabled
++        WorldgenRandom random = fun.bm.mili.config.modules.function.SecureSeedConfig.enabled
+                 ? new su.plo.matter.WorldgenCryptoRandom(context.chunkPos().x(), context.chunkPos().z(), su.plo.matter.Globals.Salt.JIGSAW_PLACEMENT, 0)
+                 : context.random();
+         // Leaf end - Matter - Secure Seed

@@ -136,10 +136,10 @@ index 8cc4fe9feb57902a4b9a6a26e6175ac00a2cef65..186eac66cd18b4dd35050942bf06ce68
          // Paper start - fix converting txt to json file; moved from constructor
      }
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 508b58584d77aed0ddfc26e53dfa4198999575e4..8b1ae2944f50d820afd0b8b89e6a122994b17392 100644
+index 325be1be2204e7439a09d252cd49062858f60864..2591874943c6aa7729f4536e7908e6145b513728 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -963,7 +963,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -972,7 +972,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
                                      profiler.push("tick");
                                      // Lophine start - catch update suppression crash
@@ -269,7 +269,7 @@ index f605f578db60d6cb6944b28683a01bfc530bc8b1..c794b993e0ebd5b98b90f5727e387d63
 +        if (fun.bm.mili.carpet.config.modules.GeneralCompatConfig.antiSpamDisabled) {
 +            return;
 +        }
-         if (fun.bm.mili.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return; // Leaves - disable
+         if (me.earthme.luminol.config.modules.misc.PaperPacketLimiterConfig.forceDisable) return; // Leaves - disable
          if (org.spigotmc.SpigotConfig.enableSpamExclusions) {
              for (String exclude : org.spigotmc.SpigotConfig.spamExclusions) {
 @@ -3645,8 +3667,10 @@ public class ServerGamePacketListenerImpl

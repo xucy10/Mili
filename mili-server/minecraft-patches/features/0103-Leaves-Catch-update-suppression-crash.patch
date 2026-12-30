@@ -71,10 +71,10 @@ index f7cdd9fee203ba671a7cf2aa54f394353b7b14fc..377c5c5d51f23c9b20660fa2c5194a74
  
              profiler.pop();
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 6129a2ff0e32b8c5c6901e8340573c03551c9fef..b2bea0d22ad49099583e1a1231f4edabfcdc2fc8 100644
+index b2ccca626c359709788a83d1010f7a7de2d92d50..9190c3ba0ba4511f354a343dc304bd9830aeb3fa 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -946,7 +946,18 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -947,7 +947,18 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                                      // Kaiiju end
  
                                      profiler.push("tick");

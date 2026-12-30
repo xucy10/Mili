@@ -17,7 +17,7 @@ index c8f13da82c55cc5c1fe1c922a87e3eccb1117937..981458f6697a79dbc9fc8cf41c088c98
      // block ticking
      private final ObjectLinkedOpenHashSet<BlockEventData> blockEvents = new ObjectLinkedOpenHashSet<>();
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index de3c39d8d98bbfa5fc0a9243ef3adf9b19a466e9..8e7112091619e8223b990a334d39e995a5140a0b 100644
+index de3c39d8d98bbfa5fc0a9243ef3adf9b19a466e9..61a11794b7f621d2ad1a6b492dac9cfbe731c5b2 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -912,6 +912,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -43,7 +43,7 @@ index de3c39d8d98bbfa5fc0a9243ef3adf9b19a466e9..8e7112091619e8223b990a334d39e995
  
                                      profiler.push("tick");
                                      this.guardEntityTick(this::tickNonPassenger, entity);
-@@ -942,6 +950,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -942,6 +951,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                          }
                      }
                  );
