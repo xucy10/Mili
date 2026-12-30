@@ -8,7 +8,6 @@ value (default 1 = vanilla). A value of 0 disables chunk ticks entirely,
 matching the TIS semantics for thunder / ice & snow / random ticks.
 
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index e837b367c87b51ed0cc48ca525cba75038e9f574..6c40776bf09c908d3f1e190599a533d5431ca18b 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
 @@ -517,7 +517,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon

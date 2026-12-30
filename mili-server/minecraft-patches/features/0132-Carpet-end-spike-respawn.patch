@@ -13,7 +13,6 @@ set and the respawn sequence still advances, so only the pillar regeneration is
 suppressed.
 
 diff --git a/net/minecraft/world/level/dimension/end/DragonRespawnStage.java b/net/minecraft/world/level/dimension/end/DragonRespawnStage.java
-index 8d33e8888980f57d4f6d502b4f6912a5f56eff06..92a6e1ce8bcb6a3670dd3ba64f77d5c8deb15cca 100644
 --- a/net/minecraft/world/level/dimension/end/DragonRespawnStage.java
 +++ b/net/minecraft/world/level/dimension/end/DragonRespawnStage.java
 @@ -55,6 +55,11 @@ public enum DragonRespawnStage implements StringRepresentable {
